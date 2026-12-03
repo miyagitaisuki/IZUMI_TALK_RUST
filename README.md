@@ -1,0 +1,1 @@
+# IZUMI_TALK_RUST
