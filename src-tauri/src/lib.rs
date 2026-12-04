@@ -61,6 +61,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::trigger_barge_in,
             commands::start_ptt_recording,
             commands::stop_ptt_and_reply,
+            commands::submit_text_turn,
             commands::finish_session_summary,
             commands::create_backup_cmd,
         ])

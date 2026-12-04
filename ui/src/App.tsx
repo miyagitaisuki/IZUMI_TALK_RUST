@@ -13,6 +13,7 @@ import {
   startPttRecording,
   startRoleplaySession,
   stopPttAndReply,
+  submitTextTurn,
   triggerBargeIn,
 } from "./api/tauriBridge";
 import { CoachPanel } from "./components/CoachPanel";
@@ -318,6 +319,22 @@ export const App: React.FC = () => {
       });
   }, [callState, notify]);
 
+  const handleSubmitTextTurn = useCallback(
+    (text: string) => {
+      streamingNpcTurnIdRef.current = null;
+      setCallState("streaming_reply");
+      void submitTextTurn(text)
+        .then((res) => {
+          setCallState(res.next_state);
+        })
+        .catch((err) => {
+          setCallState("waiting_user");
+          notify(err instanceof Error ? err.message : String(err));
+        });
+    },
+    [notify]
+  );
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -512,6 +529,7 @@ export const App: React.FC = () => {
           onToggleTranslation={() => setShowTranslation((v) => !v)}
           onPressMic={handlePressMic}
           onReleaseMic={handleReleaseMic}
+          onSubmitTextTurn={handleSubmitTextTurn}
           onSelectExpression={setExpression}
         />
 

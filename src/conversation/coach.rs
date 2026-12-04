@@ -147,9 +147,9 @@ impl CoachClient {
                 { "role": "user", "content": prompt }
             ],
             "stream": false,
-            "max_tokens": 280,
+            "max_tokens": 512,
             "temperature": 0.3,
-            "chat_template_kwargs": { "reasoning_effort": "none" }
+            "chat_template_kwargs": { "reasoning_effort": "low" }
         });
 
         let mut req = self.http.post(&url).json(&body);

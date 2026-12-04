@@ -83,6 +83,11 @@ pub fn start_ptt(state: &AppState) -> Result<CallState, String> {
     Ok(next)
 }
 
+enum TurnInput {
+    Audio(Vec<u8>),
+    Text(String),
+}
+
 /// Dừng thu âm, chạy Dual-Lane (`Whisper -> Bonsai SSE || AivisSpeech`), phát loa và đẩy sự kiện UI.
 pub async fn stop_ptt_and_run_turn(
     app: &AppHandle,
@@ -113,6 +118,27 @@ pub async fn stop_ptt_and_run_turn(
         }
     };
 
+    Box::pin(run_turn_with_input(app, state, TurnInput::Audio(wav_bytes))).await
+}
+
+/// Gửi câu nhập tay trực tiếp vào Dual-Lane (`Bonsai SSE || AivisSpeech -> loa`) khi không có Mic.
+pub async fn submit_text_turn_and_run(
+    app: &AppHandle,
+    state: &AppState,
+    text: String,
+) -> Result<StopPttResult, String> {
+    state.trigger_instant_barge_in();
+    if text.trim().is_empty() {
+        return Err("Hãy nhập nội dung tiếng Nhật hoặc tiếng Việt trước khi gửi.".to_owned());
+    }
+    Box::pin(run_turn_with_input(app, state, TurnInput::Text(text))).await
+}
+
+async fn run_turn_with_input(
+    app: &AppHandle,
+    state: &AppState,
+    input: TurnInput,
+) -> Result<StopPttResult, String> {
     let cancel = CancellationToken::new();
     {
         let mut cancel_guard = state
@@ -141,10 +167,20 @@ pub async fn stop_ptt_and_run_turn(
     // CLONE_REASON: Tách LessonContext bất biến để truyền vào future chạy song song với ui_rx.
     let lesson_ctx = active.lesson_ctx.clone();
     let engine_fut = Box::pin(async {
-        let res = active
-            .engine
-            .process_voice_turn(&lesson_ctx, &wav_bytes, &ui_tx, &cancel)
-            .await;
+        let res = match &input {
+            TurnInput::Audio(wav_bytes) => {
+                active
+                    .engine
+                    .process_voice_turn(&lesson_ctx, wav_bytes, &ui_tx, &cancel)
+                    .await
+            }
+            TurnInput::Text(text) => {
+                active
+                    .engine
+                    .process_text_turn(&lesson_ctx, text, "auto", &ui_tx, &cancel)
+                    .await
+            }
+        };
         drop(ui_tx);
         res
     });

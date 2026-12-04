@@ -14,7 +14,7 @@ use crate::error::AppResult;
 use crate::llm::bonsai_client::{BonsaiClient, ChatMessage};
 use crate::llm::sanitizer::{is_suspected_injection, wrap_learner_utterance};
 use crate::llm::segmenter::{ExpressionTag, SegmentEvent};
-use crate::stt::whisper_client::WhisperClient;
+use crate::stt::whisper_client::{TranscriptResult, WhisperClient};
 use crate::tts::aivis_client::{AivisClient, TtsOutcome};
 
 /// Ngữ cảnh bài học nạp vào phiên luyện nói.
@@ -286,6 +286,63 @@ impl ConversationEngine {
             warn!(user_text = %transcript.text, "Phát hiện nghi vấn prompt injection từ giọng nói người học");
         }
 
+        self.run_dual_lane_for_text(lesson, transcript, turn_started, ui_tx, cancel)
+            .await
+    }
+
+    /// Xử lý 1 lượt hội thoại từ văn bản nhập trực tiếp (khi máy chưa gắn Micro).
+    pub async fn process_text_turn(
+        &mut self,
+        lesson: &LessonContext,
+        user_text: &str,
+        detected_lang: &str,
+        ui_tx: &mpsc::Sender<UiTurnEvent>,
+        cancel: &CancellationToken,
+    ) -> AppResult<TurnOutcome> {
+        let trimmed = user_text.trim();
+        if trimmed.is_empty() {
+            return Err(crate::error::AppError::invalid_input(
+                "conversation.user_text",
+                "Nội dung nhập thử bị rỗng",
+                "Hãy nhập một câu tiếng Nhật hoặc tiếng Việt trước khi gửi.",
+            ));
+        }
+
+        let turn_started = Instant::now();
+        self.apply_state(CallEvent::MicPressed, ui_tx).await?;
+        self.apply_state(CallEvent::MicReleasedValid, ui_tx).await?;
+
+        let transcript = TranscriptResult {
+            text: trimmed.to_owned(),
+            detected_lang: detected_lang.to_owned(),
+            latency_ms: 0,
+        };
+        let _ = ui_tx
+            .send(UiTurnEvent::UserTranscript {
+                // CLONE_REASON: Gửi bản sao transcript lên UI trong khi giữ bản gốc cho lượt hội thoại.
+                text: transcript.text.clone(),
+                // CLONE_REASON: Gửi mã ngôn ngữ lên UI đồng thời dùng cho prompt.
+                detected_lang: transcript.detected_lang.clone(),
+                asr_ms: 0,
+            })
+            .await;
+
+        if is_suspected_injection(trimmed) {
+            warn!(user_text = %trimmed, "Phát hiện nghi vấn prompt injection từ văn bản nhập thử");
+        }
+
+        self.run_dual_lane_for_text(lesson, transcript, turn_started, ui_tx, cancel)
+            .await
+    }
+
+    async fn run_dual_lane_for_text(
+        &mut self,
+        lesson: &LessonContext,
+        transcript: TranscriptResult,
+        turn_started: Instant,
+        ui_tx: &mpsc::Sender<UiTurnEvent>,
+        cancel: &CancellationToken,
+    ) -> AppResult<TurnOutcome> {
         self.apply_state(CallEvent::TranscriptReady, ui_tx).await?;
 
         let system_prompt = build_system_prompt(lesson, &self.rolling_summary);

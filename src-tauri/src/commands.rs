@@ -15,7 +15,9 @@ use tracing::{info, warn};
 
 use crate::session_setup::{finish_session_and_summarize, init_session_for_lesson};
 use crate::state::AppState;
-use crate::voice_pipeline::{StopPttResult, start_ptt, stop_ptt_and_run_turn};
+use crate::voice_pipeline::{
+    StopPttResult, start_ptt, stop_ptt_and_run_turn, submit_text_turn_and_run,
+};
 
 /// Gói thông tin profile kết nối trả về cho Frontend.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -201,6 +203,16 @@ pub async fn stop_ptt_and_reply(
     state: State<'_, AppState>,
 ) -> Result<StopPttResult, String> {
     Box::pin(stop_ptt_and_run_turn(&app, &state)).await
+}
+
+/// Gửi câu nhập tay trực tiếp vào Dual-Lane (`Bonsai SSE || AivisSpeech -> loa`) khi không có Mic.
+#[tauri::command]
+pub async fn submit_text_turn(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    text: String,
+) -> Result<StopPttResult, String> {
+    Box::pin(submit_text_turn_and_run(&app, &state, text)).await
 }
 
 /// Tạo báo cáo tổng kết thật từ dữ liệu phiên hiện hành và lưu vào SQLite.

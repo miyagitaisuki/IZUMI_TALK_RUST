@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 Khởi động on-demand cụm GPU AI cho Izumi Talk (Bonsai 2.5 8K + Whisper CUDA + AivisSpeech :10101).
 Hỗ trợ 2 chế độ: Local (127.0.0.1) và Tailscale (chỉ bind IP 100.64.0.0/10, CẤM 0.0.0.0).
@@ -9,11 +9,11 @@ param(
     [string]$Mode = "Local",
 
     [string]$TailscaleIp = "",
-    [string]$LlamaExe = "D:\AI\izumi-talk\bin\llama-server.exe",
+    [string]$LlamaExe = "D:\AI\izumi-talk\bin\llama\llama-server.exe",
     [string]$ModelPath = "D:\AI\izumi-talk\models\Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf",
     [string]$WhisperExe = "D:\AI\izumi-talk\bin\whisper-server.exe",
     [string]$WhisperModel = "D:\AI\izumi-talk\models\ggml-kotoba-whisper-v2.0-q5_0.bin",
-    [string]$AivisExe = "$env:LOCALAPPDATA\Programs\AivisSpeech\AivisSpeech-Engine\run.exe",
+    [string]$AivisExe = "",
     [string]$ApiKey = ""
 )
 
@@ -21,7 +21,7 @@ $ErrorActionPreference = "Stop"
 
 # 1. Mutual Exclusion Guard: in rõ bảng tiến trình xung đột trước khi dừng script
 $conflicts = Get-CimInstance Win32_Process | Where-Object {
-    $_.Name -match 'blender' -or $_.CommandLine -match 'comfyui|4_build\.py|izumi\.exe\s+build'
+    $_.Name -match '^blender(\.exe)?$' -or $_.CommandLine -match 'comfyui|4_build\.py|izumi\.exe\s+build'
 }
 if ($conflicts) {
     Write-Host "[BLOCKED] PHAT HIEN XUNG DOT GPU! Hay tat cac tien trinh sau truoc khi bat Izumi Talk:" -ForegroundColor Red
@@ -58,6 +58,7 @@ $llamaArgs = @(
     "--jinja", "-ngl", "99", "-fa", "on", "-np", "1",
     "-c", "8192", "-ctk", "q8_0", "-ctv", "q8_0",
     "--spec-type", "draft-mtp",
+    "--reasoning", "off",
     "--host", $BindHost, "--port", "8080"
 )
 if (-not [string]::IsNullOrWhiteSpace($ApiKey)) {
@@ -76,12 +77,19 @@ if ((Test-Path $WhisperExe) -and (Test-Path $WhisperModel)) {
 }
 
 # 6. Khởi động AivisSpeech Engine (:10101 --load_all_models)
-if (Test-Path $AivisExe) {
+if ([string]::IsNullOrWhiteSpace($AivisExe)) {
+    $aivisCandidates = @(
+        "$env:APPDATA\textts-gui\aivis\Windows-x64\run.exe",
+        "$env:LOCALAPPDATA\Programs\AivisSpeech\AivisSpeech-Engine\run.exe"
+    )
+    $AivisExe = ($aivisCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1)
+}
+if (-not [string]::IsNullOrWhiteSpace($AivisExe) -and (Test-Path $AivisExe)) {
     $aivisArgs = @("--host", $BindHost, "--port", "10101", "--load_all_models")
     Start-Process -FilePath $AivisExe -ArgumentList $aivisArgs -WindowStyle Minimized
-    Write-Host "[OK] Dang khoi dong AivisSpeech tai http://${BindHost}:10101" -ForegroundColor Green
+    Write-Host "[OK] Dang khoi dong AivisSpeech tai http://${BindHost}:10101 ($AivisExe)" -ForegroundColor Green
 } else {
-    Write-Warning "Khong tim thay AivisSpeech Engine tai $AivisExe. Hay mo AivisSpeech thu cong."
+    Write-Warning "Khong tim thay AivisSpeech Engine. Hay mo AivisSpeech thu cong."
 }
 
 Write-Host "`nSan sang! Khi day tren lop, chon Profile=$Mode ($BindHost) trong Izumi Talk." -ForegroundColor Yellow

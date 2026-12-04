@@ -48,10 +48,10 @@ impl Default for BonsaiConfig {
             base_url: "http://127.0.0.1:8080/v1".to_owned(),
             model_alias: "bonsai-2.5-27b".to_owned(),
             api_key: None,
-            ttft_warn_ms: 1_500,
-            ttft_timeout_ms: 4_000,
-            inter_token_timeout_ms: 2_000,
-            max_tokens: 180,
+            ttft_warn_ms: 2_500,
+            ttft_timeout_ms: 8_000,
+            inter_token_timeout_ms: 3_000,
+            max_tokens: 384,
             temperature: 0.7,
         }
     }
@@ -289,7 +289,7 @@ impl BonsaiClient {
             "stream": true,
             "max_tokens": self.config.max_tokens,
             "temperature": self.config.temperature,
-            "chat_template_kwargs": { "reasoning_effort": "none" }
+            "chat_template_kwargs": { "reasoning_effort": "low" }
         });
 
         let mut req = self.http.post(&url).json(&body);

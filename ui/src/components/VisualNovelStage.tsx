@@ -20,6 +20,7 @@ interface VisualNovelStageProps {
   onToggleTranslation: () => void;
   onPressMic: () => void;
   onReleaseMic: () => void;
+  onSubmitTextTurn: (text: string) => void;
   onSelectExpression: (code: ExpressionCode) => void;
 }
 
@@ -60,9 +61,11 @@ export const VisualNovelStage: React.FC<VisualNovelStageProps> = ({
   onToggleTranslation,
   onPressMic,
   onReleaseMic,
+  onSubmitTextTurn,
   onSelectExpression,
 }) => {
   const [spriteMissing, setSpriteMissing] = useState(false);
+  const [draftText, setDraftText] = useState("");
   const exprMeta = EXPRESSION_META[expression];
   const spriteSrc = `/sprites/${lesson.character_id}/${expression}.png`;
   const isRecording = callState === "recording";
@@ -190,6 +193,38 @@ export const VisualNovelStage: React.FC<VisualNovelStageProps> = ({
               </button>
             </div>
           </div>
+
+          <form
+            className="vn-text-fallback"
+            style={{ display: "flex", gap: "8px", marginTop: "8px" }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const trimmed = draftText.trim();
+              if (!trimmed) {
+                return;
+              }
+              onSubmitTextTurn(trimmed);
+              setDraftText("");
+            }}
+          >
+            <input
+              type="text"
+              value={draftText}
+              onChange={(e) => setDraftText(e.target.value)}
+              placeholder="Gõ câu tiếng Nhật / tiếng Việt để thử (không cần Mic)..."
+              style={{
+                flex: 1,
+                padding: "8px 12px",
+                borderRadius: "8px",
+                border: "1px solid rgba(148, 163, 184, 0.3)",
+                background: "rgba(15, 23, 42, 0.75)",
+                color: "#f8fafc",
+              }}
+            />
+            <button type="submit" className="secondary-btn">
+              Gửi thử
+            </button>
+          </form>
         </div>
       </div>
     </section>

@@ -269,6 +269,20 @@ export async function stopPttAndReply(): Promise<StopPttResult> {
   return invoke<StopPttResult>("stop_ptt_and_reply");
 }
 
+export async function submitTextTurn(text: string): Promise<StopPttResult> {
+  if (!isTauriRuntime()) {
+    return {
+      empty_audio: false,
+      user_text: text,
+      npc_text: "はい、わかりました。",
+      expression: "E02",
+      next_state: "waiting_user",
+      reached_end: false,
+    };
+  }
+  return invoke<StopPttResult>("submit_text_turn", { text });
+}
+
 export async function finishSessionSummary(): Promise<SessionSummaryReport | null> {
   if (!isTauriRuntime()) {
     return null;
