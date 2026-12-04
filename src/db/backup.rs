@@ -302,6 +302,8 @@ mod tests {
         // Ghi đè lại b3 để kiểm chứng luồng thay thế qua tệp tạm.
         create_online_backup(&pool, &b3).await?;
         pool.close().await;
+        drop(pool);
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 
         let pruned = prune_old_backups(&backup_dir, 2)?;
         assert_eq!(pruned, 1);
