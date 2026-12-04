@@ -1,0 +1,89 @@
+name: Izumi Talk — 10 CI Quality Gates
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  quality-gates:
+    name: Rust Quality, Security & Regression Gates
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Install Rust nightly (for cargo-udeps)
+        uses: dtolnay/rust-toolchain@nightly
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install CI gate tools
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest,cargo-deny,cargo-audit,cargo-machete,cargo-udeps
+
+      # Gate 1: cargo fmt
+      - name: "Gate 1/10 — cargo fmt"
+        run: cargo fmt --all -- --check
+
+      # Gate 2: cargo clippy -D warnings
+      - name: "Gate 2/10 — cargo clippy (-D warnings)"
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+      # Gate 3: cargo test (includes doctests)
+      - name: "Gate 3/10 — cargo test"
+        run: cargo test --all-features
+
+      # Gate 4: cargo nextest
+      - name: "Gate 4/10 — cargo nextest"
+        run: cargo nextest run --all-features
+
+      # Gate 5: cargo deny (license + vulnerability)
+      - name: "Gate 5/10 — cargo deny"
+        run: cargo deny check
+
+      # Gate 6: cargo audit
+      - name: "Gate 6/10 — cargo audit"
+        run: cargo audit
+
+      # Gate 7: cargo machete (unused dependencies)
+      - name: "Gate 7/10 — cargo machete"
+        run: cargo machete
+
+      # Gate 8: cargo udeps (nightly unused dependencies)
+      - name: "Gate 8/10 — cargo udeps"
+        run: cargo +nightly udeps --all-targets
+
+      # Gate 9: Benchmark regression (smoke compile + run when benches exist)
+      - name: "Gate 9/10 — Benchmark regression check"
+        shell: pwsh
+        run: |
+          if (Test-Path "benches") {
+            cargo bench --no-fail-fast
+          } else {
+            Write-Host "No benches/ yet in Phase 0; skipping until Phase 1 voice pipeline."
+          }
+
+      # Gate 10: Security scan (recursive, ignore comments)
+      - name: "Gate 10/10 — Static security & guardrail scan"
+        shell: pwsh
+        run: |
+          $rsFiles = Get-ChildItem -Path "src" -Recurse -Filter "*.rs"
+          $forbidden = $rsFiles | Select-String -Pattern '^(?!\s*//).*\b(unsafe\s*\{|panic!\s*\(|todo!\s*\(|unimplemented!\s*\()'
+          if ($forbidden) {
+            $forbidden | ForEach-Object { Write-Error "$($_.Path):$($_.LineNumber): $($_.Line)" }
+            exit 1
+          }
+          Write-Host "Static guardrail scan PASSED ($($rsFiles.Count) files checked)."
