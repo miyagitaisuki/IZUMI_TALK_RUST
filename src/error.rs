@@ -14,51 +14,69 @@ pub enum AppError {
     /// Lỗi thao tác cơ sở dữ liệu SQLite (`sqlx`).
     #[error("Database error ({context}): {source}")]
     Database {
+        /// Ngữ cảnh thao tác xảy ra lỗi.
         context: Cow<'static, str>,
+        /// Lỗi gốc từ thư viện bên dưới.
         #[source]
         source: sqlx::Error,
+        /// Hướng dẫn khắc phục hiển thị cho người dùng/log.
         recovery_hint: &'static str,
     },
 
     /// Lỗi chạy migration SQLite.
     #[error("Migration error ({context}): {source}")]
     Migration {
+        /// Ngữ cảnh thao tác xảy ra lỗi.
         context: Cow<'static, str>,
+        /// Lỗi gốc từ thư viện bên dưới.
         #[source]
         source: sqlx::migrate::MigrateError,
+        /// Hướng dẫn khắc phục hiển thị cho người dùng/log.
         recovery_hint: &'static str,
     },
 
     /// Phát hiện hỏng dữ liệu SQLite qua `PRAGMA quick_check`.
     #[error("Database integrity check failed ({context}): {detail}")]
     DatabaseCorrupted {
+        /// Ngữ cảnh thao tác xảy ra lỗi.
         context: Cow<'static, str>,
+        /// Mô tả chi tiết nguyên nhân lỗi.
         detail: String,
+        /// Hướng dẫn khắc phục hiển thị cho người dùng/log.
         recovery_hint: &'static str,
     },
 
     /// Lỗi đọc/phân tích thông số GPU/RAM từ watchdog.
     #[error("Resource monitor error ({context}): {detail}")]
     ResourceMonitor {
+        /// Ngữ cảnh thao tác xảy ra lỗi.
         context: Cow<'static, str>,
+        /// Mô tả chi tiết nguyên nhân lỗi.
         detail: String,
+        /// Hướng dẫn khắc phục hiển thị cho người dùng/log.
         recovery_hint: &'static str,
     },
 
     /// Lỗi I/O cục bộ (đọc/ghi tệp, chạy lệnh hệ thống).
     #[error("I/O error ({context}): {source}")]
     Io {
+        /// Ngữ cảnh thao tác xảy ra lỗi.
         context: Cow<'static, str>,
+        /// Lỗi gốc từ thư viện bên dưới.
         #[source]
         source: std::io::Error,
+        /// Hướng dẫn khắc phục hiển thị cho người dùng/log.
         recovery_hint: &'static str,
     },
 
     /// Tham số cấu hình hoặc đầu vào không hợp lệ.
     #[error("Invalid input ({context}): {detail}")]
     InvalidInput {
+        /// Ngữ cảnh thao tác xảy ra lỗi.
         context: Cow<'static, str>,
+        /// Mô tả chi tiết nguyên nhân lỗi.
         detail: String,
+        /// Hướng dẫn khắc phục hiển thị cho người dùng/log.
         recovery_hint: &'static str,
     },
 }
@@ -98,6 +116,7 @@ impl AppError {
     pub fn invalid_input(
         context: impl Into<Cow<'static, str>>,
         detail: impl Into<String>,
+        // Hướng dẫn khắc phục hiển thị cho người dùng/log.
         recovery_hint: &'static str,
     ) -> Self {
         Self::InvalidInput {

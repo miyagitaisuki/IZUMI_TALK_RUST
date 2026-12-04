@@ -23,6 +23,7 @@ tempfile = "3.15"
 
 [lints.rust]
 unsafe_code = "forbid"
+missing_docs = "warn"
 
 [lints.clippy]
 unwrap_used = "deny"
@@ -30,3 +31,6 @@ expect_used = "deny"
 panic = "deny"
 todo = "deny"
 unimplemented = "deny"
+indexing_slicing = "deny"
+await_holding_lock = "deny"
+large_futures = "warn"

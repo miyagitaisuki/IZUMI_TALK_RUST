@@ -25,8 +25,11 @@ pub enum ConnectionProfileKind {
 /// Tập 3 endpoint cục bộ cho Whisper CUDA, Bonsai 2.5 (`llama-server`) và AivisSpeech.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EndpointConfig {
+    /// Base URL OpenAI-compatible của `llama-server` (Bonsai 2.5).
     pub llm_base_url: String,
+    /// Base URL của máy chủ Whisper CUDA cục bộ/Tailscale.
     pub whisper_base_url: String,
+    /// Base URL của AivisSpeech Engine (`:10101`).
     pub aivis_base_url: String,
     /// API key tùy chọn (`Authorization: Bearer <token>`) khi chạy qua Tailscale.
     pub llm_api_key: Option<String>,
@@ -95,11 +98,16 @@ impl EndpointConfig {
 /// Cấu hình tổng thể của lõi Izumi Talk (hỗ trợ chuyển nhanh Local ⇄ Remote Tailscale).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AppConfig {
+    /// Profile kết nối đang kích hoạt.
     pub active_profile: ConnectionProfileKind,
+    /// Bộ endpoint chạy cục bộ trên `127.0.0.1`.
     pub local: EndpointConfig,
+    /// Bộ endpoint kết nối về máy trạm ở nhà qua Tailscale (`100.64.0.0/10`).
     pub remote_tailscale: Option<EndpointConfig>,
+    /// Cấu hình pool SQLite cục bộ.
     #[serde(skip)]
     pub db: DbPoolConfig,
+    /// Cấu hình ngưỡng cảnh báo VRAM/RAM.
     #[serde(skip)]
     pub watchdog: WatchdogThresholds,
 }
@@ -178,9 +186,9 @@ pub fn is_allowed_tailscale_host(host: &str) -> bool {
         return false;
     }
     if let Ok(ip) = trimmed.parse::<Ipv4Addr>() {
-        let octets = ip.octets();
+        let [first, second, _, _] = ip.octets();
         // RFC 6598 CGNAT range dùng bởi Tailscale: 100.64.0.0/10 (100.64.0.0 - 100.127.255.255)
-        return octets[0] == 100 && (64..=127).contains(&octets[1]);
+        return first == 100 && (64..=127).contains(&second);
     }
     let lower = trimmed.to_ascii_lowercase();
     lower.ends_with(".ts.net") && lower.len() > ".ts.net".len() && !lower.contains(' ')

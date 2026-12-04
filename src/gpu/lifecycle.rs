@@ -26,8 +26,16 @@ const CONFLICT_SIGNATURES: &[(&str, &str)] = &[
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum ServiceProbeStatus {
-    Healthy { latency_ms: u64 },
-    Unhealthy { reason: String },
+    /// Dịch vụ phản hồi HTTP 2xx trong ngưỡng timeout.
+    Healthy {
+        /// Độ trễ phản hồi tính theo mili-giây.
+        latency_ms: u64,
+    },
+    /// Dịch vụ không kết nối được hoặc trả mã lỗi.
+    Unhealthy {
+        /// Lý do lỗi chi tiết.
+        reason: String,
+    },
 }
 
 impl ServiceProbeStatus {
@@ -41,10 +49,15 @@ impl ServiceProbeStatus {
 /// Báo cáo tổng hợp Preflight trước khi mở nút Mic.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PreflightReport {
+    /// Trạng thái máy chủ `llama-server` (Bonsai 2.5).
     pub llm: ServiceProbeStatus,
+    /// Trạng thái máy chủ Whisper CUDA.
     pub whisper: ServiceProbeStatus,
+    /// Trạng thái AivisSpeech Engine (`:10101`).
     pub aivis: ServiceProbeStatus,
+    /// Danh sách tiến trình GPU xung đột phát hiện trên máy cục bộ.
     pub gpu_conflicts: Vec<String>,
+    /// `true` khi cả 3 dịch vụ khỏe mạnh và không có xung đột GPU.
     pub ready: bool,
 }
 

@@ -24,10 +24,15 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// Ngưỡng cảnh báo và suy giảm cho RTX 5060 Ti 16 GB + 16 GB RAM DDR4.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WatchdogThresholds {
+    /// Ngưỡng % VRAM kích hoạt cảnh báo (mặc định 85%).
     pub vram_warn_pct: f32,
+    /// Ngưỡng % VRAM kích hoạt Degradation Mode (mặc định 90%).
     pub vram_degrade_pct: f32,
+    /// Ngưỡng % RAM hệ thống kích hoạt cảnh báo (mặc định 85%).
     pub ram_warn_pct: f32,
+    /// Ngưỡng % RAM hệ thống kích hoạt Degradation Mode (mặc định 92%).
     pub ram_degrade_pct: f32,
+    /// Chu kỳ lấy mẫu tài nguyên theo mili-giây (>= 250ms).
     pub poll_interval_ms: u64,
 }
 
@@ -85,21 +90,32 @@ fn validate_pct_pair(name: &'static str, warn_pct: f32, degrade_pct: f32) -> App
 /// Mức độ vận hành hiện tại của hệ thống dựa trên VRAM và RAM.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DegradationLevel {
+    /// Tài nguyên trong ngưỡng an toàn.
     Normal,
+    /// Vượt ngưỡng cảnh báo (85%) hoặc mất tín hiệu GPU >= 3 chu kỳ.
     Warning,
+    /// Vượt ngưỡng nguy hiểm (VRAM > 90% hoặc RAM > 92%), giảm tải tính năng phụ.
     Degraded,
 }
 
 /// Ảnh chụp tài nguyên tại một thời điểm (Copy nhỏ gọn, không cấp phát heap).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ResourceSnapshot {
+    /// Dung lượng VRAM đang sử dụng (MiB).
     pub vram_used_mb: u64,
+    /// Tổng dung lượng VRAM khả dụng (MiB).
     pub vram_total_mb: u64,
+    /// Tỷ lệ phần trăm VRAM đang sử dụng.
     pub vram_pct: f32,
+    /// Trạng thái đọc `nvidia-smi` ở chu kỳ gần nhất.
     pub vram_probe_ok: bool,
+    /// Dung lượng RAM hệ thống đang sử dụng (MiB).
     pub ram_used_mb: u64,
+    /// Tổng dung lượng RAM hệ thống (MiB).
     pub ram_total_mb: u64,
+    /// Tỷ lệ phần trăm RAM hệ thống đang sử dụng.
     pub ram_pct: f32,
+    /// Mức suy giảm vận hành hiện tại.
     pub level: DegradationLevel,
 }
 

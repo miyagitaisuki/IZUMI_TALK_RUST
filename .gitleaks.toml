@@ -1,0 +1,11 @@
+title = "Izumi Talk Gitleaks Config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow synthetic test fixtures and local loopback examples"
+regexes = [
+    "secret-token",
+    "izumi-local-key",
+]
