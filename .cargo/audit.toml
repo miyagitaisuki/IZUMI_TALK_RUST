@@ -1,0 +1,3 @@
+[advisories]
+# Local-only SQLite DB; sqlx 0.8.6 pins libsqlite3-sys 0.30.1 (CVE-2026-119375 only affects untrusted db+wal pairs)
+ignore = ["RUSTSEC-2026-0459"]
