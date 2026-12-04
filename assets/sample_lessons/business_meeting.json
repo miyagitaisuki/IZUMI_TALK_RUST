@@ -1,0 +1,33 @@
+{
+  "id": "business-meeting-schedule-01",
+  "title": "Thương mại — Xác nhận lịch họp & đề xuất phương án với khách hàng",
+  "level": "Business",
+  "scenario_prompt": "Bạn là trưởng phòng đối tác phía công ty Nhật (công ty Sakura Tech). Người học là kỹ sư phụ trách dự án gọi điện để báo cáo tiến độ, xin dời lịch họp sang tuần sau và đề xuất phương án tối ưu. Sử dụng kính ngữ thương mại (keigo) tự nhiên, lịch sự.",
+  "character_id": "fumi",
+  "aivis_speaker_id": 888753760,
+  "background_asset": "bg_office_meeting.png",
+  "target_grammar": [
+    "〜ております",
+    "〜いただけますでしょうか",
+    "〜の件でご連絡いたしました"
+  ],
+  "target_vocab": [
+    "お世話になっております",
+    "進捗",
+    "日程調整",
+    "ご都合",
+    "提案",
+    "資料",
+    "ご確認",
+    "よろしくお願いいたします",
+    "打ち合わせ",
+    "申し訳ございません"
+  ],
+  "milestones": [
+    "Chào hỏi mở đầu chuẩn điện thoại doanh nghiệp Nhật",
+    "Báo cáo ngắn gọn tiến độ hiện tại bằng 〜ております",
+    "Xin dời lịch họp lịch sự bằng 〜いただけますでしょうか",
+    "Chốt lịch gửi tài liệu và chào kết thúc chuẩn mực"
+  ],
+  "max_turns": 18
+}

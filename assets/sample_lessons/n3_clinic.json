@@ -1,0 +1,34 @@
+{
+  "id": "n3-clinic-visit-01",
+  "title": "N3 — Khám bệnh & mô tả triệu chứng tại phòng khám",
+  "level": "N3",
+  "scenario_prompt": "Bạn là bác sĩ thân thiện tại một phòng khám nội khoa ở Nhật. Người học bị cảm sốt và đau họng từ hôm qua. Hãy hỏi thăm triệu chứng từ khi nào, có dị ứng thuốc không, rồi dặn dò cách uống thuốc và nghỉ ngơi bằng tiếng Nhật N3 tự nhiên.",
+  "character_id": "hana",
+  "aivis_speaker_id": 888753760,
+  "background_asset": "bg_clinic.png",
+  "target_grammar": [
+    "〜てしまいました",
+    "〜たほうがいいです",
+    "〜ようにしてください"
+  ],
+  "target_vocab": [
+    "熱",
+    "のど",
+    "咳",
+    "風邪",
+    "アレルギー",
+    "薬",
+    "食後",
+    "処方箋",
+    "休む",
+    "症状",
+    "体温"
+  ],
+  "milestones": [
+    "Mô tả triệu chứng và thời điểm bắt đầu",
+    "Trả lời về tiền sử dị ứng thuốc",
+    "Xác nhận hướng dẫn uống thuốc sau ăn",
+    "Cảm ơn bác sĩ và hẹn tái khám nếu chưa đỡ"
+  ],
+  "max_turns": 16
+}

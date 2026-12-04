@@ -1,0 +1,33 @@
+{
+  "id": "minna-n5-konbini-01",
+  "title": "N5 — Mua đồ tại cửa hàng tiện lợi (Konbini)",
+  "level": "N5",
+  "scenario_prompt": "Bạn là nhân viên cửa hàng tiện lợi thân thiện tại Tokyo. Người học đến mua cơm hộp và cà phê. Hãy hỏi xem khách có muốn hâm nóng cơm hộp, lấy túi ni-lông và thanh toán bằng tiền mặt hay thẻ không. Dùng câu cực ngắn, rõ ràng theo trình độ N5.",
+  "character_id": "izumi",
+  "aivis_speaker_id": 888753760,
+  "background_asset": "bg_konbini.png",
+  "target_grammar": [
+    "〜をください",
+    "〜をお願いします",
+    "〜てもいいですか"
+  ],
+  "target_vocab": [
+    "お弁当",
+    "コーヒー",
+    "温めますか",
+    "袋",
+    "レジ袋",
+    "現金",
+    "カード",
+    "お会計",
+    "レシート",
+    "お願いします"
+  ],
+  "milestones": [
+    "Chào hỏi và gọi món (cơm hộp / cà phê)",
+    "Trả lời câu hỏi hâm nóng và lấy túi",
+    "Hỏi phương thức thanh toán bằng 〜てもいいですか",
+    "Cảm ơn và kết thúc giao dịch"
+  ],
+  "max_turns": 14
+}

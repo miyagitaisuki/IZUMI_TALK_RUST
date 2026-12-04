@@ -443,22 +443,18 @@ mod tests {
     #[test]
     fn config_validation_rejects_invalid_values() {
         assert!(BonsaiConfig::default().validate().is_ok());
-        assert!(
-            BonsaiConfig {
-                max_tokens: 10,
-                ..BonsaiConfig::default()
-            }
-            .validate()
-            .is_err()
-        );
-        assert!(
-            BonsaiConfig {
-                temperature: f32::NAN,
-                ..BonsaiConfig::default()
-            }
-            .validate()
-            .is_err()
-        );
+
+        let bad_tokens = BonsaiConfig {
+            max_tokens: 10,
+            ..BonsaiConfig::default()
+        };
+        assert!(bad_tokens.validate().is_err());
+
+        let bad_temp = BonsaiConfig {
+            temperature: f32::NAN,
+            ..BonsaiConfig::default()
+        };
+        assert!(bad_temp.validate().is_err());
     }
 
     #[test]
@@ -483,6 +479,7 @@ mod tests {
             SegmentEvent::Clause("元気ですか？".to_owned()),
         ];
         dispatch_events(events, &tx, &mut expr, &mut clauses).await;
+
         assert_eq!(expr, ExpressionTag::E02);
         assert_eq!(clauses, vec!["元気ですか？".to_owned()]);
         assert_eq!(

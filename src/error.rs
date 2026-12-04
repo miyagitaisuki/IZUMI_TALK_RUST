@@ -112,6 +112,17 @@ pub enum AppError {
         /// Hướng dẫn khắc phục hiển thị cho người dùng/log.
         recovery_hint: &'static str,
     },
+
+    /// Lỗi nội bộ hệ thống (task runtime, đồng bộ hóa).
+    #[error("Internal error ({context}): {detail}")]
+    Internal {
+        /// Ngữ cảnh thao tác xảy ra lỗi.
+        context: Cow<'static, str>,
+        /// Mô tả chi tiết nguyên nhân lỗi.
+        detail: String,
+        /// Hướng dẫn khắc phục hiển thị cho người dùng/log.
+        recovery_hint: &'static str,
+    },
 }
 
 impl AppError {
@@ -135,7 +146,8 @@ impl AppError {
             | Self::Tts { recovery_hint, .. }
             | Self::Audio { recovery_hint, .. }
             | Self::Io { recovery_hint, .. }
-            | Self::InvalidInput { recovery_hint, .. } => recovery_hint,
+            | Self::InvalidInput { recovery_hint, .. }
+            | Self::Internal { recovery_hint, .. } => recovery_hint,
         }
     }
 
