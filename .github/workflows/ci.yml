@@ -18,13 +18,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Install Rust nightly (for cargo-udeps)
+        uses: dtolnay/rust-toolchain@nightly
+
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-
-      - name: Install Rust nightly (for cargo-udeps)
-        uses: dtolnay/rust-toolchain@nightly
 
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
