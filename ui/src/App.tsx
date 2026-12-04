@@ -35,6 +35,8 @@ import type {
   VnClauseEvent,
 } from "./types/izumi";
 
+const MIC_TEST_DURATION_MS = 2000;
+
 const DEFAULT_COACH_TIP: CoachTip = {
   naturalnessNoteVi:
     "Khi gọi đồ ở Konbini, dùng 「〜をください」 hoặc 「〜をお願{ねが}いします」 sẽ tự nhiên và lịch sự.",
@@ -438,7 +440,7 @@ export const App: React.FC = () => {
     try {
       await startPttRecording();
       await new Promise((resolve) => {
-        window.setTimeout(resolve, 2000);
+        window.setTimeout(resolve, MIC_TEST_DURATION_MS);
       });
       const res = await stopPttAndReply();
       return res.user_text;

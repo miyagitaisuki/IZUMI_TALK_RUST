@@ -11,19 +11,19 @@ use std::path::PathBuf;
 use izumi_talk_core::config::AppConfig;
 use izumi_talk_core::db::pool::{DbPoolConfig, init_sqlite_pool};
 use izumi_talk_core::logging::init_json_tracing;
-use tauri::Manager;
+use tauri::{Manager, RunEvent};
 use tracing::{error, info};
 
 use crate::state::AppState;
 
-/// Khởi động ứng dụng desktop Tauri v2, mở SQLite WAL và đăng ký toàn bộ lệnh IPC.
+/// Khởi động ứng dụng desktop Tauri v2, mở SQLite WAL, bật Watchdog và đăng ký lệnh IPC.
 ///
 /// # Errors
 /// Trả về lỗi nếu không khởi tạo được thư mục dữ liệu, SQLite pool hoặc cửa sổ Tauri.
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _ = init_json_tracing("info");
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .setup(|app| {
             let data_dir = app
                 .path()
@@ -51,9 +51,9 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             info!(db = %db_path.display(), "Khởi động Izumi Talk Desktop Shell thành công");
             app.manage(AppState::new(pool, AppConfig::default(), backup_dir));
 
-            // v0.7.1: khởi động watchdog GPU/RAM trong setup (không cần Tokio runtime).
             let diag = diagnostics::DiagnosticsState::start_in_tauri_setup()
-                .map_err(|e| Box::new(std::io::Error::other(e)) as Box<dyn std::error::Error>)?;
+                .map_err(|err| Box::new(err) as Box<dyn std::error::Error>)?;
+            diag.spawn_event_emitter(app.handle().clone()); // CLONE_REASON: AppHandle::clone (Arc nội bộ) để tác vụ nền phát sự kiện resource:snapshot.
             app.manage(diag);
             Ok(())
         })
@@ -73,7 +73,15 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             diagnostics::get_resource_snapshot,
             diagnostics::probe_tailscale_endpoints,
         ])
-        .run(tauri::generate_context!())?;
+        .build(tauri::generate_context!())?;
+
+    app.run(|app_handle, event| {
+        if let RunEvent::Exit = event {
+            if let Some(diag) = app_handle.try_state::<diagnostics::DiagnosticsState>() {
+                tauri::async_runtime::block_on(diag.shutdown());
+            }
+        }
+    });
 
     Ok(())
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { isTauriRuntime } from "../api/tauriBridge";
 
 export type DegradationLevel = "Normal" | "Warning" | "Degraded";
@@ -37,11 +38,7 @@ const LOADING_SNAPSHOT: ResourceSnapshot = {
   level: "Normal",
 };
 
-interface ResourceHudProps {
-  pollMs?: number;
-}
-
-export const ResourceHud: React.FC<ResourceHudProps> = ({ pollMs = 2000 }) => {
+export const ResourceHud: React.FC = () => {
   const inTauri = isTauriRuntime();
   const [snap, setSnap] = useState<ResourceSnapshot>(() =>
     inTauri ? LOADING_SNAPSHOT : PREVIEW_SNAPSHOT
@@ -52,25 +49,33 @@ export const ResourceHud: React.FC<ResourceHudProps> = ({ pollMs = 2000 }) => {
       return;
     }
     let active = true;
-    const poll = async () => {
+    let unlisten: (() => void) | undefined;
+
+    const attach = async () => {
       try {
-        const next = await invoke<ResourceSnapshot>("get_resource_snapshot");
+        const initial = await invoke<ResourceSnapshot>("get_resource_snapshot");
         if (active) {
-          setSnap(next);
+          setSnap(initial);
         }
       } catch {
-        // Giữ nguyên ảnh chụp gần nhất nếu IPC tạm bận
+        // Bỏ qua nếu Watchdog chưa kịp chụp nhịp đầu
       }
+
+      unlisten = await listen<ResourceSnapshot>("resource:snapshot", (event) => {
+        if (active) {
+          setSnap(event.payload);
+        }
+      });
     };
-    void poll();
-    const timer = window.setInterval(() => {
-      void poll();
-    }, pollMs);
+
+    void attach();
     return () => {
       active = false;
-      window.clearInterval(timer);
+      if (unlisten) {
+        unlisten();
+      }
     };
-  }, [inTauri, pollMs]);
+  }, [inTauri]);
 
   const hasVram = snap.vram_probe_ok && snap.vram_total_mb > 0;
   const hasRam = snap.ram_total_mb > 0;
