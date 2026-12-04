@@ -9,5 +9,6 @@ Cargo.lock
 *.db-wal
 *.db-shm
 .env
+secret.json
 .DS_Store
 Thumbs.db
