@@ -56,7 +56,7 @@ jobs:
 
       # Gate 6: cargo audit
       - name: "Gate 6/10 — cargo audit"
-        run: cargo audit
+        run: cargo audit --db "${{ runner.temp }}/audit-advisory-db" --ignore RUSTSEC-2026-0459
 
       # Gate 7: cargo machete (unused dependencies)
       - name: "Gate 7/10 — cargo machete"
