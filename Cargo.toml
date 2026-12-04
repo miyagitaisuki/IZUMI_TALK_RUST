@@ -1,6 +1,6 @@
 [package]
 name = "izumi-talk-core"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT"
@@ -8,8 +8,11 @@ description = "Offline-first Japanese conversation simulator core (Rust 2024 + B
 repository = "https://github.com/miyagitaisuki/IZUMI_TALK_RUST"
 
 [dependencies]
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+cpal = "0.15"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart"] }
+rodio = { version = "0.20", default-features = false, features = ["wav"] }
 serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 sysinfo = { version = "0.33", default-features = false, features = ["system"] }
 thiserror = "2.0"

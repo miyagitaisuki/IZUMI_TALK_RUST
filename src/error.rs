@@ -57,6 +57,39 @@ pub enum AppError {
         recovery_hint: &'static str,
     },
 
+    /// Lỗi nhận diện giọng nói (Whisper CUDA).
+    #[error("ASR error ({context}): {detail}")]
+    Asr {
+        /// Ngữ cảnh thao tác xảy ra lỗi.
+        context: Cow<'static, str>,
+        /// Mô tả chi tiết nguyên nhân lỗi.
+        detail: String,
+        /// Hướng dẫn khắc phục hiển thị cho người dùng/log.
+        recovery_hint: &'static str,
+    },
+
+    /// Lỗi tổng hợp giọng nói (AivisSpeech).
+    #[error("TTS error ({context}): {detail}")]
+    Tts {
+        /// Ngữ cảnh thao tác xảy ra lỗi.
+        context: Cow<'static, str>,
+        /// Mô tả chi tiết nguyên nhân lỗi.
+        detail: String,
+        /// Hướng dẫn khắc phục hiển thị cho người dùng/log.
+        recovery_hint: &'static str,
+    },
+
+    /// Lỗi thiết bị thu/phát âm thanh (WASAPI / cpal / rodio).
+    #[error("Audio error ({context}): {detail}")]
+    Audio {
+        /// Ngữ cảnh thao tác xảy ra lỗi.
+        context: Cow<'static, str>,
+        /// Mô tả chi tiết nguyên nhân lỗi.
+        detail: String,
+        /// Hướng dẫn khắc phục hiển thị cho người dùng/log.
+        recovery_hint: &'static str,
+    },
+
     /// Lỗi I/O cục bộ (đọc/ghi tệp, chạy lệnh hệ thống).
     #[error("I/O error ({context}): {source}")]
     Io {
@@ -98,6 +131,9 @@ impl AppError {
             | Self::Migration { recovery_hint, .. }
             | Self::DatabaseCorrupted { recovery_hint, .. }
             | Self::ResourceMonitor { recovery_hint, .. }
+            | Self::Asr { recovery_hint, .. }
+            | Self::Tts { recovery_hint, .. }
+            | Self::Audio { recovery_hint, .. }
             | Self::Io { recovery_hint, .. }
             | Self::InvalidInput { recovery_hint, .. } => recovery_hint,
         }
@@ -116,7 +152,6 @@ impl AppError {
     pub fn invalid_input(
         context: impl Into<Cow<'static, str>>,
         detail: impl Into<String>,
-        // Hướng dẫn khắc phục hiển thị cho người dùng/log.
         recovery_hint: &'static str,
     ) -> Self {
         Self::InvalidInput {
