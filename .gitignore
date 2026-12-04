@@ -1,4 +1,7 @@
 /target/
+src-tauri/target/
+ui/node_modules/
+ui/dist/
 Cargo.lock
 *.db
 *.db-wal
