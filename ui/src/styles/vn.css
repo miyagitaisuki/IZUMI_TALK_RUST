@@ -87,6 +87,17 @@ body {
   background: rgba(248, 113, 113, 0.1);
 }
 
+.resource-hud {
+  display: flex;
+  gap: 6px;
+}
+
+.dot-pill.warn {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.12);
+}
+
 .nav-actions {
   display: flex;
   align-items: center;

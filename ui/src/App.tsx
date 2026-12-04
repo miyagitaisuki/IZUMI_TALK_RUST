@@ -18,6 +18,8 @@ import {
 } from "./api/tauriBridge";
 import { CoachPanel } from "./components/CoachPanel";
 import { LessonLibraryModal } from "./components/LessonLibraryModal";
+import { MicCalibrationModal } from "./components/MicCalibrationModal";
+import { ResourceHud } from "./components/ResourceHud";
 import { SessionSummaryModal } from "./components/SessionSummaryModal";
 import { VisualNovelStage } from "./components/VisualNovelStage";
 import type {
@@ -117,6 +119,7 @@ export const App: React.FC = () => {
     useState<SessionSummaryReport>(SAMPLE_SUMMARY);
   const [showLibrary, setShowLibrary] = useState(false);
   const [showSummary, setShowSummary] = useState(false);
+  const [showMicCalibration, setShowMicCalibration] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const activeLessonRef = useRef<LessonRecord>(activeLesson);
@@ -428,6 +431,22 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleRunMicTest = useCallback(async (): Promise<string> => {
+    if (!isTauriRuntime()) {
+      return "(Browser Preview: không có Micro WASAPI — hãy chạy trong Tauri Desktop)";
+    }
+    try {
+      await startPttRecording();
+      await new Promise((resolve) => {
+        window.setTimeout(resolve, 2000);
+      });
+      const res = await stopPttAndReply();
+      return res.user_text;
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  }, []);
+
   const activeTurn = history[history.length - 1] ?? null;
 
   return (
@@ -464,6 +483,8 @@ export const App: React.FC = () => {
           </span>
         </div>
 
+        <ResourceHud />
+
         <div className="nav-actions">
           <button
             type="button"
@@ -492,6 +513,13 @@ export const App: React.FC = () => {
               Tailscale
             </button>
           </div>
+          <button
+            type="button"
+            className="secondary-btn"
+            onClick={() => setShowMicCalibration(true)}
+          >
+            Mic & Tailscale
+          </button>
           <button
             type="button"
             className="secondary-btn"
@@ -564,6 +592,14 @@ export const App: React.FC = () => {
           lessonTitle={activeLesson.title}
           report={summaryReport}
           onClose={() => setShowSummary(false)}
+        />
+      ) : null}
+
+      {showMicCalibration ? (
+        <MicCalibrationModal
+          initialTailscaleHost={tailscaleHost}
+          onRunMicTest={handleRunMicTest}
+          onClose={() => setShowMicCalibration(false)}
         />
       ) : null}
     </div>
