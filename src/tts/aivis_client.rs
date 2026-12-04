@@ -132,6 +132,23 @@ impl AivisClient {
         })
     }
 
+    /// Kiểm tra nhanh AivisSpeech Engine bằng `GET /version` (dùng cho pre-warm khi mở bài học).
+    ///
+    /// Không ghi vào Circuit Breaker vì đây chỉ là kiểm tra kết nối, không phải tổng hợp.
+    pub async fn health_check(&self) -> Result<(), String> {
+        let root = self.config.base_url.trim_end_matches('/');
+        let resp = self
+            .http
+            .get(format!("{root}/version"))
+            .send()
+            .await
+            .map_err(|err| format!("Gọi /version thất bại: {err}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("AivisSpeech trả HTTP {}", resp.status().as_u16()));
+        }
+        Ok(())
+    }
+
     /// Tổng hợp một mệnh đề tiếng Nhật; tự động fallback sang `FallbackTextOnly` khi lỗi.
     pub async fn synthesize_clause(&self, raw_text: &str) -> TtsOutcome {
         let text = clean_for_tts(raw_text);

@@ -1,8 +1,14 @@
 //! Bộ nối dây Pipeline Audio WASAPI + Dual-Lane (`Whisper -> Bonsai SSE || AivisSpeech`).
+//!
+//! Tối ưu `v0.8.0`:
+//! - Tách `CoachClient::analyze_turn` sang tác vụ nền (`spawn_async_coach_task`) sau khi nhả khóa `session`.
+//! - Trả `StopPttResult` ngay lập tức về React UI và không chặn lượt Barge-In kế tiếp.
+
+use std::sync::{Arc, Mutex as StdMutex};
 
 use izumi_talk_core::audio::vad_guard::CaptureOutcome;
 use izumi_talk_core::conversation::coach::{CoachClient, CoachFeedback};
-use izumi_talk_core::conversation::engine::{TurnOutcome, UiTurnEvent};
+use izumi_talk_core::conversation::engine::{LessonContext, TurnOutcome, UiTurnEvent};
 use izumi_talk_core::conversation::state_machine::{CallEvent, CallState, transition};
 use izumi_talk_core::conversation::summary::MistakeItem;
 use izumi_talk_core::db::sessions_repo::{NewTurn, append_turn};
@@ -14,10 +20,8 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
-use crate::session_setup::{
-    build_bonsai_config, init_session_for_lesson, snapshot_active_endpoints,
-};
-use crate::state::{ActiveSession, AppState};
+use crate::session_setup::init_session_for_lesson;
+use crate::state::{AppState, CoachSessionNotes};
 
 /// Sự kiện đẩy theo thời gian thực qua kênh `"vn:clause"` lên React Visual Novel UI.
 #[derive(Debug, Clone, Serialize)]
@@ -151,79 +155,97 @@ async fn run_turn_with_input(
         );
     }
 
-    let endpoints = snapshot_active_endpoints(state)?;
-    let mut sess_guard = state.session.lock().await;
-    if sess_guard.is_none() {
-        drop(sess_guard);
-        let _ = init_session_for_lesson(state, None).await?;
-        sess_guard = state.session.lock().await;
-    }
-
-    let active = sess_guard
-        .as_mut()
-        .ok_or_else(|| "Phiên hội thoại chưa được khởi tạo".to_owned())?;
-
-    let (ui_tx, mut ui_rx) = mpsc::channel::<UiTurnEvent>(32);
-    // CLONE_REASON: Tách LessonContext bất biến để truyền vào future chạy song song với ui_rx.
-    let lesson_ctx = active.lesson_ctx.clone();
-    let engine_fut = Box::pin(async {
-        let res = match &input {
-            TurnInput::Audio(wav_bytes) => {
-                active
-                    .engine
-                    .process_voice_turn(&lesson_ctx, wav_bytes, &ui_tx, &cancel)
-                    .await
-            }
-            TurnInput::Text(text) => {
-                active
-                    .engine
-                    .process_text_turn(&lesson_ctx, text, "auto", &ui_tx, &cancel)
-                    .await
-            }
-        };
-        drop(ui_tx);
-        res
-    });
-
-    let ui_fut = async {
-        let mut last_asr_ms: Option<i64> = None;
-        let mut last_ttft_ms: Option<i64> = None;
-        let mut last_tts_ms: Option<i64> = None;
-        while let Some(ev) = ui_rx.recv().await {
-            handle_ui_turn_event(
-                app,
-                state,
-                ev,
-                &mut last_asr_ms,
-                &mut last_ttft_ms,
-                &mut last_tts_ms,
-            );
+    let (outcome, coach_ctx) = {
+        let mut sess_guard = state.session.lock().await;
+        if sess_guard.is_none() {
+            drop(sess_guard);
+            let _ = init_session_for_lesson(state, None).await?;
+            sess_guard = state.session.lock().await;
         }
-        (last_asr_ms, last_ttft_ms, last_tts_ms)
+
+        let active = sess_guard
+            .as_mut()
+            .ok_or_else(|| "Phiên hội thoại chưa được khởi tạo".to_owned())?;
+
+        let (ui_tx, mut ui_rx) = mpsc::channel::<UiTurnEvent>(32);
+        // CLONE_REASON: Tách LessonContext bất biến để truyền vào future chạy song song với ui_rx.
+        let lesson_ctx = active.lesson_ctx.clone();
+        let engine_fut = Box::pin(async {
+            let res = match &input {
+                TurnInput::Audio(wav_bytes) => {
+                    active
+                        .engine
+                        .process_voice_turn(&lesson_ctx, wav_bytes, &ui_tx, &cancel)
+                        .await
+                }
+                TurnInput::Text(text) => {
+                    active
+                        .engine
+                        .process_text_turn(&lesson_ctx, text, "auto", &ui_tx, &cancel)
+                        .await
+                }
+            };
+            drop(ui_tx);
+            res
+        });
+
+        let ui_fut = async {
+            let mut last_asr_ms: Option<i64> = None;
+            let mut last_ttft_ms: Option<i64> = None;
+            let mut last_tts_ms: Option<i64> = None;
+            while let Some(ev) = ui_rx.recv().await {
+                handle_ui_turn_event(
+                    app,
+                    state,
+                    ev,
+                    &mut last_asr_ms,
+                    &mut last_ttft_ms,
+                    &mut last_tts_ms,
+                );
+            }
+            (last_asr_ms, last_ttft_ms, last_tts_ms)
+        };
+
+        let (turn_res, (asr_ms, ttft_ms, tts_ms)) = tokio::join!(engine_fut, ui_fut);
+        let outcome: TurnOutcome = turn_res.map_err(|e| e.to_string())?;
+
+        persist_turn_pair(
+            &state.pool,
+            &active.session_id,
+            &mut active.next_turn_index,
+            &outcome,
+            asr_ms,
+            ttft_ms,
+            tts_ms,
+        )
+        .await;
+
+        let coach_ctx = (
+            // CLONE_REASON: Tách Arc<CoachClient> dùng chung cho tác vụ Coach nền sau khi nhả khóa session.
+            Arc::clone(&active.coach_client),
+            // CLONE_REASON: Tách Arc<StdMutex<CoachSessionNotes>> cho tác vụ Coach nền.
+            Arc::clone(&active.coach_notes),
+            // CLONE_REASON: Tách LessonContext cho tác vụ Coach nền.
+            active.lesson_ctx.clone(),
+            // CLONE_REASON: Tách CancellationToken hủy Coach nền nếu user đổi bài học.
+            active.coach_cancel.clone(),
+        );
+        (outcome, coach_ctx)
     };
 
-    let (turn_res, (asr_ms, ttft_ms, tts_ms)) = tokio::join!(engine_fut, ui_fut);
-    let outcome: TurnOutcome = turn_res.map_err(|e| e.to_string())?;
-
-    persist_turn_pair(
-        &state.pool,
-        &active.session_id,
-        &mut active.next_turn_index,
-        &outcome,
-        asr_ms,
-        ttft_ms,
-        tts_ms,
-    )
-    .await;
-
-    let bonsai_cfg = build_bonsai_config(&endpoints);
-    if let Ok(coach_client) = CoachClient::new(bonsai_cfg) {
-        let fb = coach_client
-            .analyze_turn(&active.lesson_ctx, &outcome.user_text, &outcome.npc_text)
-            .await;
-        record_coach_feedback(active, &outcome.user_text, &fb);
-        let _ = app.emit("vn:coach", &fb);
-    }
+    // Khóa `state.session` đã được nhả hoàn toàn -> chạy Async Coach ở nền không chặn UI / Barge-In.
+    spawn_async_coach_task(
+        // CLONE_REASON: AppHandle::clone (Arc nội bộ) để phát sự kiện vn:coach từ tác vụ nền.
+        app.clone(),
+        coach_ctx.0,
+        coach_ctx.1,
+        coach_ctx.2,
+        coach_ctx.3,
+        // CLONE_REASON: Bản sao ngắn câu nói người học cho Async Coach phân tích ở nền.
+        outcome.user_text.clone(),
+        // CLONE_REASON: Bản sao ngắn câu đáp NPC cho Async Coach phân tích ở nền.
+        outcome.npc_text.clone(),
+    );
 
     Ok(StopPttResult {
         empty_audio: false,
@@ -233,6 +255,31 @@ async fn run_turn_with_input(
         next_state: outcome.next_state,
         reached_end: outcome.reached_end,
     })
+}
+
+fn spawn_async_coach_task(
+    app: AppHandle,
+    coach_client: Arc<CoachClient>,
+    coach_notes: Arc<StdMutex<CoachSessionNotes>>,
+    lesson_ctx: LessonContext,
+    coach_cancel: CancellationToken,
+    user_text: String,
+    npc_text: String,
+) {
+    // Lý do dùng spawn: Async Coach Lane chạy tách biệt hoàn toàn khỏi đường găng độ trễ thoại & Barge-In.
+    std::mem::drop(tauri::async_runtime::spawn(async move {
+        let fb = tokio::select! {
+            () = coach_cancel.cancelled() => return,
+            res = coach_client.analyze_turn(&lesson_ctx, &user_text, &npc_text) => res,
+        };
+        if coach_cancel.is_cancelled() {
+            return;
+        }
+        record_coach_feedback(&coach_notes, &user_text, &fb);
+        if let Err(err) = app.emit("vn:coach", &fb) {
+            warn!(error = %err, "Gửi sự kiện vn:coach từ tác vụ nền thất bại");
+        }
+    }));
 }
 
 fn handle_ui_turn_event(
@@ -409,17 +456,25 @@ async fn persist_turn_pair(
     }
 }
 
-fn record_coach_feedback(active: &mut ActiveSession, user_text: &str, fb: &CoachFeedback) {
+fn record_coach_feedback(
+    coach_notes: &Arc<StdMutex<CoachSessionNotes>>,
+    user_text: &str,
+    fb: &CoachFeedback,
+) {
+    let Ok(mut notes) = coach_notes.lock() else {
+        warn!("Không thể khóa CoachSessionNotes để ghi phản hồi Coach");
+        return;
+    };
     for hit in &fb.grammar_hits {
-        if !active.completed_grammar.iter().any(|g| g == hit) {
+        if !notes.completed_grammar.iter().any(|g| g == hit) {
             // CLONE_REASON: Lưu tích lũy mẫu ngữ pháp đạt được cho báo cáo cuối buổi.
-            active.completed_grammar.push(hit.clone());
+            notes.completed_grammar.push(hit.clone());
         }
     }
     if let (Some(corrected), Some(expl)) = (&fb.correction_jp, &fb.explanation_vi)
         && !corrected.trim().is_empty()
     {
-        active.mistakes.push(MistakeItem {
+        notes.mistakes.push(MistakeItem {
             user_said: user_text.to_owned(),
             // CLONE_REASON: Lưu bản sửa lỗi vào danh sách MistakeItem của phiên.
             corrected_jp: corrected.clone(),

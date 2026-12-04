@@ -1,15 +1,16 @@
 //! Trạng thái chia sẻ của ứng dụng Tauri v2 (`AppState`).
 //!
-//! Mọi khóa (`std::sync::RwLock`) chỉ giữ trong phạm vi đọc/ghi bộ nhớ ngắn,
+//! Mọi khóa (`std::sync::RwLock` / `std::sync::Mutex`) chỉ giữ trong phạm vi đọc/ghi bộ nhớ ngắn,
 //! tuyệt đối không giữ khóa qua điểm `.await` (`clippy::await_holding_lock = "deny"`).
 
 use std::path::PathBuf;
-use std::sync::RwLock;
+use std::sync::{Arc, Mutex as StdMutex, RwLock};
 
 use izumi_talk_core::audio::capture::MicCaptureHandle;
 use izumi_talk_core::audio::playback::AudioPlaybackHandle;
 use izumi_talk_core::audio::vad_guard::CaptureConfig;
 use izumi_talk_core::config::AppConfig;
+use izumi_talk_core::conversation::coach::CoachClient;
 use izumi_talk_core::conversation::engine::{ConversationEngine, LessonContext};
 use izumi_talk_core::conversation::state_machine::CallState;
 use izumi_talk_core::conversation::summary::MistakeItem;
@@ -17,6 +18,15 @@ use sqlx::SqlitePool;
 use tokio::sync::Mutex as AsyncMutex;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
+
+/// Dữ liệu tích lũy từ Async Coach cho phiên hiện tại (khóa ngắn không giữ qua `.await`).
+#[derive(Debug, Default)]
+pub struct CoachSessionNotes {
+    /// Các mẫu ngữ pháp mục tiêu người học đã dùng đạt trong phiên.
+    pub completed_grammar: Vec<String>,
+    /// Danh sách lỗi tiêu biểu để tổng kết cuối buổi.
+    pub mistakes: Vec<MistakeItem>,
+}
 
 /// Trạng thái phiên luyện nói đang hoạt động (được bảo vệ bởi `tokio::sync::Mutex`).
 pub struct ActiveSession {
@@ -28,10 +38,12 @@ pub struct ActiveSession {
     pub next_turn_index: i64,
     /// Bộ điều phối Dual-Lane cho phiên hiện tại.
     pub engine: ConversationEngine,
-    /// Các mẫu ngữ pháp mục tiêu người học đã dùng đạt trong phiên.
-    pub completed_grammar: Vec<String>,
-    /// Danh sách lỗi tiêu biểu để tổng kết cuối buổi.
-    pub mistakes: Vec<MistakeItem>,
+    /// Client Coach dùng chung (tái sử dụng `reqwest::Client` Keep-Alive pool).
+    pub coach_client: Arc<CoachClient>,
+    /// Kho tích lũy ngữ pháp/lỗi dùng chung cho tác vụ nền Async Coach.
+    pub coach_notes: Arc<StdMutex<CoachSessionNotes>>,
+    /// Token hủy tác vụ Coach nền khi đổi bài học hoặc kết thúc phiên.
+    pub coach_cancel: CancellationToken,
 }
 
 /// Trạng thái toàn cục được Tauri quản lý qua `.manage(AppState)`.

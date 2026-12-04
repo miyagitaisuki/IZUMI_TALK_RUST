@@ -1,10 +1,12 @@
 //! Khởi tạo bài học mẫu (auto-seed), phiên hội thoại Dual-Lane và báo cáo tổng kết.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use izumi_talk_core::bridge::hermes_ingress::import_hermes_lesson_from_file;
 use izumi_talk_core::config::{ConnectionProfileKind, EndpointConfig};
+use izumi_talk_core::conversation::coach::CoachClient;
 use izumi_talk_core::conversation::engine::{ConversationEngine, LessonContext};
 use izumi_talk_core::conversation::state_machine::{CallEvent, CallState, transition};
 use izumi_talk_core::conversation::summary::{
@@ -16,9 +18,10 @@ use izumi_talk_core::llm::bonsai_client::{BonsaiClient, BonsaiConfig};
 use izumi_talk_core::stt::whisper_client::{WhisperClient, WhisperConfig};
 use izumi_talk_core::tts::aivis_client::{AivisClient, AivisConfig};
 use sqlx::SqlitePool;
+use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
-use crate::state::{ActiveSession, AppState};
+use crate::state::{ActiveSession, AppState, CoachSessionNotes};
 
 /// Tự động nạp 3 bài học mẫu nếu bảng `lessons` trong SQLite đang rỗng.
 pub async fn seed_sample_lessons_if_empty(pool: &SqlitePool, resource_dir: Option<&Path>) {
@@ -91,7 +94,7 @@ pub fn build_bonsai_config(endpoints: &EndpointConfig) -> BonsaiConfig {
     }
 }
 
-/// Khởi tạo phiên mới trong SQLite và nạp `ConversationEngine` cho bài học được chọn.
+/// Khởi tạo phiên mới trong SQLite và nạp `ConversationEngine` + `CoachClient` dùng chung.
 pub async fn init_session_for_lesson(
     state: &AppState,
     lesson_id: Option<&str>,
@@ -100,7 +103,15 @@ pub async fn init_session_for_lesson(
     let endpoints = snapshot_active_endpoints(state)?;
     let lesson_ctx = lesson_context_from_record(&record);
     let milestones_count = parse_string_vec(&record.milestones_json).len().max(1);
-    let engine = build_engine(&endpoints, &record, lesson_ctx.max_turns, milestones_count)?;
+    let (engine, aivis_warm_client) =
+        build_engine_and_tts(&endpoints, &record, lesson_ctx.max_turns, milestones_count)?;
+    let coach_client =
+        Arc::new(CoachClient::new(build_bonsai_config(&endpoints)).map_err(|e| e.to_string())?);
+
+    // Làm nóng kết nối HTTP/TTS AivisSpeech ngay khi mở bài học để giảm độ trễ Lượt 1.
+    std::mem::drop(tauri::async_runtime::spawn(async move {
+        let _ = aivis_warm_client.health_check().await;
+    }));
 
     let epoch = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -113,13 +124,17 @@ pub async fn init_session_for_lesson(
 
     {
         let mut sess_guard = state.session.lock().await;
+        if let Some(prev) = sess_guard.take() {
+            prev.coach_cancel.cancel();
+        }
         *sess_guard = Some(ActiveSession {
             session_id,
             lesson_ctx,
             next_turn_index: 1,
             engine,
-            completed_grammar: Vec::new(),
-            mistakes: Vec::new(),
+            coach_client,
+            coach_notes: Arc::new(StdMutex::new(CoachSessionNotes::default())),
+            coach_cancel: CancellationToken::new(),
         });
     }
 
@@ -151,18 +166,32 @@ pub async fn finish_session_and_summarize(
     let active = sess_guard
         .as_mut()
         .ok_or_else(|| "Chưa có phiên hội thoại nào để tổng kết".to_owned())?;
+    active.coach_cancel.cancel();
+
+    let (completed_grammar, mistakes) = {
+        let notes = active
+            .coach_notes
+            .lock()
+            .map_err(|_| "Không thể đọc ghi chú Coach của phiên".to_owned())?;
+        (
+            // CLONE_REASON: Xuất danh sách ngữ pháp đã đạt vào báo cáo trả cho React UI.
+            notes.completed_grammar.clone(),
+            // CLONE_REASON: Xuất danh sách lỗi tiêu biểu vào báo cáo trả cho React UI.
+            notes.mistakes.clone(),
+        )
+    };
 
     let grammar_score =
-        compute_grammar_score(&active.lesson_ctx.target_grammar, &active.completed_grammar);
+        compute_grammar_score(&active.lesson_ctx.target_grammar, &completed_grammar);
     let missing_grammar =
-        find_missing_grammar(&active.lesson_ctx.target_grammar, &active.completed_grammar);
+        find_missing_grammar(&active.lesson_ctx.target_grammar, &completed_grammar);
 
-    let strengths_vi = if active.completed_grammar.is_empty() {
+    let strengths_vi = if completed_grammar.is_empty() {
         vec!["Đã hoàn thành lượt thực hành phản xạ nghe nói trực tiếp với NPC.".to_owned()]
     } else {
         vec![format!(
             "Đã vận dụng được {} mẫu ngữ pháp mục tiêu trong ngữ cảnh thực tế.",
-            active.completed_grammar.len()
+            completed_grammar.len()
         )]
     };
 
@@ -175,12 +204,10 @@ pub async fn finish_session_and_summarize(
 
     let report = SessionSummaryReport {
         grammar_score,
-        // CLONE_REASON: Xuất danh sách ngữ pháp đã đạt vào báo cáo trả cho React UI.
-        completed_grammar: active.completed_grammar.clone(),
+        completed_grammar,
         missing_grammar,
         strengths_vi,
-        // CLONE_REASON: Xuất danh sách lỗi tiêu biểu vào báo cáo trả cho React UI.
-        mistakes: active.mistakes.clone(),
+        mistakes,
         next_step_vi,
     };
 
@@ -232,12 +259,12 @@ fn parse_string_vec(raw_json: &str) -> Vec<String> {
     serde_json::from_str::<Vec<String>>(raw_json).unwrap_or_default()
 }
 
-fn build_engine(
+fn build_engine_and_tts(
     endpoints: &EndpointConfig,
     record: &LessonRecord,
     max_turns: u32,
     milestones_count: usize,
-) -> Result<ConversationEngine, String> {
+) -> Result<(ConversationEngine, AivisClient), String> {
     let whisper = WhisperClient::new(WhisperConfig {
         // CLONE_REASON: Cấu hình WhisperClient theo endpoint profile đang chọn.
         base_url: endpoints.whisper_base_url.clone(),
@@ -254,13 +281,13 @@ fn build_engine(
     if record.level == "N5" {
         aivis_cfg.speed_scale = 0.92;
     }
+    let warm_tts = AivisClient::new(
+        // CLONE_REASON: Tạo client phụ nhẹ để làm nóng kết nối AivisSpeech khi mở bài học.
+        aivis_cfg.clone(),
+    )
+    .map_err(|e| e.to_string())?;
     let aivis = AivisClient::new(aivis_cfg).map_err(|e| e.to_string())?;
 
-    Ok(ConversationEngine::new(
-        whisper,
-        bonsai,
-        aivis,
-        max_turns,
-        milestones_count,
-    ))
+    let engine = ConversationEngine::new(whisper, bonsai, aivis, max_turns, milestones_count);
+    Ok((engine, warm_tts))
 }
