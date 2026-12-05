@@ -1,4 +1,4 @@
-# IZUMI_TALK_RUST — Tauri v2 + React Visual Novel Shell (`v0.6.1`)
+# IZUMI_TALK_RUST — Tauri v2 + React Visual Novel Shell (`v0.8.0`)
 
 Ứng dụng luyện giao tiếp tiếng Nhật cục bộ **Izumi Talk** (Windows 11 — RTX 5060 Ti 16 GB VRAM — 16 GB RAM DDR4), kết hợp lõi **Rust 2024 (`izumi-talk-core`)**, vỏ desktop **Tauri v2 (`src-tauri/`)** và giao diện **React Visual Novel (`ui/`)**, hỗ trợ chuyển nhanh 2 profile kết nối **Local (`127.0.0.1`)** và **Remote Tailscale (`100.64.0.0/10` / `.ts.net`)**.
 
@@ -36,7 +36,10 @@ cargo check --manifest-path src-tauri/Cargo.toml
 .\scripts\stop-izumi-talk-stack.ps1 -IncludeAivis
 ```
 
+> Ghi chú: các mục changelog cũ nhắc "7/8 gate" là số gate tại thời điểm đó; hiện CI chạy đủ 11 gate. Phiên bản thống nhất `0.8.0` ở `Cargo.toml`, `src-tauri/Cargo.toml`, `tauri.conf.json`, `ui/package.json`.
+
 ## Lịch sử thay đổi
+- `2026-12-05` — Vệ sinh repo: thống nhất phiên bản `0.8.0` ở mọi manifest, bỏ `Cargo.lock` khỏi `.gitignore` và commit `Cargo.lock` (lõi + `src-tauri`) để build lặp lại được.
 - `2026-12-05` — Áp dụng `v0.8.0 async-coach-opt-pack`: tách Async Coach (`CoachClient::analyze_turn`) sang tác vụ nền (`spawn_async_coach_task`) sau khi nhả khóa `session`, trả `StopPttResult` ngay lập tức cho React UI để không chặn lượt Barge-In kế tiếp; `ActiveSession` giữ `Arc<CoachClient>` dùng chung (tái sử dụng `reqwest::Client` Keep-Alive pool) + `Arc<StdMutex<CoachSessionNotes>>` + `CancellationToken` để hủy Coach nền khi đổi bài học/kết thúc phiên; pre-warm AivisSpeech bằng `AivisClient::health_check()` (`GET /version`) khi mở bài học để giảm độ trễ Lượt 1. Chạy đủ 8 gate kiểm chứng PASS (0 warning, 0 fail).
 - `2026-12-05` — Áp dụng `v0.7.2 aoi-polish-pack` (theo 6 góp ý QC của Aoi): thêm `[dev-dependencies] tokio = { features = ["macros", "rt"] }` cho `src-tauri` (độc lập feature unification), `DiagnosticsState` trả `AppResult` (bỏ `std::io::Error::other`), hủy Watchdog + event emitter sạch khi `RunEvent::Exit`, `ResourceHud` lắng nghe event `resource:snapshot` thay cho polling 2s, cache 10s cho `probe_tailscale_endpoints` và tách hằng số `MIC_TEST_DURATION_MS` trong `ui/src/App.tsx`. Chạy đủ 8 gate kiểm chứng PASS (0 warning, 0 fail).
 - `2026-12-04` — Ghép `v0.7.1 classroom-readiness-pack`: thêm `src-tauri/src/diagnostics.rs` (watchdog GPU/RAM + IPC `get_resource_snapshot`, `probe_tailscale_endpoints`), khởi động qua `DiagnosticsState::start_in_tauri_setup()` trong Tauri `.setup(...)`; kết nối `ResourceHud` (VRAM/RAM realtime) và `MicCalibrationModal` (preflight Tailscale + test micro 2s) vào `ui/src/App.tsx` + `vn.css`. Cả 7 CI Quality Gates PASS (0 warning, 0 fail).

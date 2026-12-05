@@ -4,7 +4,6 @@ ui/node_modules/
 ui/dist/
 /bin/
 /models/
-Cargo.lock
 *.db
 *.db-wal
 *.db-shm
