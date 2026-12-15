@@ -20,9 +20,7 @@ use tokio::sync::Mutex as AsyncMutex;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
-use crate::avatar_runtime::{
-    AVATAR_TAP_RING_CAPACITY, AVATAR_TAP_SAMPLE_RATE, AvatarRuntime,
-};
+use crate::avatar_runtime::{AVATAR_TAP_RING_CAPACITY, AVATAR_TAP_SAMPLE_RATE, AvatarRuntime};
 
 /// Dữ liệu tích lũy từ Async Coach cho phiên hiện tại (khóa ngắn không giữ qua `.await`).
 #[derive(Debug, Default)]
@@ -93,14 +91,14 @@ impl AppState {
             create_audio_tap_pair(AVATAR_TAP_SAMPLE_RATE, AVATAR_TAP_RING_CAPACITY);
         // CLONE_REASON: Chia sẻ LockFreeAudioTelemetry (các Atomic bên trong Arc) cho luồng phát rodio.
         let playback_telemetry = telemetry.clone();
-        let playback = match AudioPlaybackHandle::start_default_with_tap(audio_tx, playback_telemetry)
-        {
-            Ok(handle) => Some(handle),
-            Err(err) => {
-                warn!(error = %err, "Không thể mở Loa WASAPI mặc định khi khởi động");
-                None
-            }
-        };
+        let playback =
+            match AudioPlaybackHandle::start_default_with_tap(audio_tx, playback_telemetry) {
+                Ok(handle) => Some(handle),
+                Err(err) => {
+                    warn!(error = %err, "Không thể mở Loa WASAPI mặc định khi khởi động");
+                    None
+                }
+            };
         let avatar = match AvatarRuntime::new(audio_rx, telemetry, resource_dir) {
             Ok(rt) => Some(rt),
             Err(err) => {

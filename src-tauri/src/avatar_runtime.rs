@@ -534,7 +534,10 @@ mod tests {
 
     #[test]
     fn normalize_character_id_accepts_all_four_models() {
-        assert_eq!(normalize_character_id("Izumi").ok().as_deref(), Some("izumi"));
+        assert_eq!(
+            normalize_character_id("Izumi").ok().as_deref(),
+            Some("izumi")
+        );
         assert_eq!(normalize_character_id("HANA").ok().as_deref(), Some("hana"));
         assert_eq!(normalize_character_id("fumi").ok().as_deref(), Some("fumi"));
         assert_eq!(normalize_character_id("Nagi").ok().as_deref(), Some("nagi"));

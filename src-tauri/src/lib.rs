@@ -54,7 +54,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             ));
 
             info!(db = %db_path.display(), "Khởi động Izumi Talk Desktop Shell thành công");
-            app.manage(AppState::new(pool, AppConfig::default(), backup_dir, res_dir));
+            app.manage(AppState::new(
+                pool,
+                AppConfig::default(),
+                backup_dir,
+                res_dir,
+            ));
 
             let diag = diagnostics::DiagnosticsState::start_in_tauri_setup()
                 .map_err(|err| Box::new(err) as Box<dyn std::error::Error>)?;

@@ -307,7 +307,8 @@ fn run_playback_worker(
                     Ok(source) => {
                         if let Some(tap) = tap_producer.take() {
                             // CLONE_REASON: SyncSender nhẹ dùng để hoàn trả AudioTapProducer khi source phát xong.
-                            let tapped = TappedSource::new(source, tap, Some(tap_return_tx.clone()));
+                            let tapped =
+                                TappedSource::new(source, tap, Some(tap_return_tx.clone()));
                             sink.append(tapped);
                         } else {
                             sink.append(source);
