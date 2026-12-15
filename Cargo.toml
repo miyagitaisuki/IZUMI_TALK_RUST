@@ -9,6 +9,8 @@ repository = "https://github.com/miyagitaisuki/IZUMI_TALK_RUST"
 
 [dependencies]
 cpal = "0.15"
+izumi-avatar-core = { git = "https://github.com/miyagitaisuki/IZUMI_RIG", rev = "d00e990d1d4ddca736b9eda626683cbfc5c59a9b" }
+izumi-talk-bridge = { git = "https://github.com/miyagitaisuki/IZUMI_RIG", rev = "d00e990d1d4ddca736b9eda626683cbfc5c59a9b" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart"] }
 rodio = { version = "0.20", default-features = false, features = ["wav"] }
 serde = { version = "1.0", features = ["derive"] }

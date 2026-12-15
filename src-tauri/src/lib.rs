@@ -1,5 +1,6 @@
 //! Thư viện khởi chạy ứng dụng Tauri v2 cho Izumi Talk.
 
+pub mod avatar_runtime;
 pub mod commands;
 pub mod diagnostics;
 pub mod session_setup;
@@ -25,10 +26,14 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let app = tauri::Builder::default()
         .setup(|app| {
-            let data_dir = app
-                .path()
-                .app_data_dir()
-                .unwrap_or_else(|_| PathBuf::from("."));
+            let data_dir = std::env::var_os("IZUMI_TALK_DATA_DIR")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    app.path()
+                        .app_data_dir()
+                        .unwrap_or_else(|_| PathBuf::from("."))
+                });
             if !data_dir.exists() {
                 std::fs::create_dir_all(&data_dir)?;
             }
@@ -49,7 +54,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             ));
 
             info!(db = %db_path.display(), "Khởi động Izumi Talk Desktop Shell thành công");
-            app.manage(AppState::new(pool, AppConfig::default(), backup_dir));
+            app.manage(AppState::new(pool, AppConfig::default(), backup_dir, res_dir));
 
             let diag = diagnostics::DiagnosticsState::start_in_tauri_setup()
                 .map_err(|err| Box::new(err) as Box<dyn std::error::Error>)?;
@@ -70,6 +75,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             commands::submit_text_turn,
             commands::finish_session_summary,
             commands::create_backup_cmd,
+            commands::start_avatar_stream,
+            commands::switch_avatar_character,
+            commands::set_avatar_expression,
+            commands::notify_webgl_context_state,
+            commands::get_avatar_frame,
             diagnostics::get_resource_snapshot,
             diagnostics::probe_tailscale_endpoints,
         ])
@@ -77,6 +87,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
+            if let Some(app_state) = app_handle.try_state::<AppState>()
+                && let Some(av) = &app_state.avatar
+            {
+                tauri::async_runtime::block_on(av.shutdown());
+            }
             if let Some(diag) = app_handle.try_state::<diagnostics::DiagnosticsState>() {
                 tauri::async_runtime::block_on(diag.shutdown());
             }

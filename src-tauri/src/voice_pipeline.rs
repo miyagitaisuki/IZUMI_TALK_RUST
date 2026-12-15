@@ -333,36 +333,53 @@ fn handle_ui_turn_event(
                 },
             );
         }
-        UiTurnEvent::NpcExpression(tag) => emit_clause_event(
-            app,
-            VnClauseEvent {
-                kind: "expression",
-                call_state: None,
-                text: None,
-                expression: Some(tag.as_code()),
-                detected_lang: None,
-                asr_ms: None,
-                llm_ttft_ms: None,
-                first_tts_ms: None,
-                total_ttfa_ms: None,
-                used_fallback: None,
-            },
-        ),
-        UiTurnEvent::NpcClauseText(clause) => emit_clause_event(
-            app,
-            VnClauseEvent {
-                kind: "npc_clause",
-                call_state: None,
-                text: Some(clause),
-                expression: None,
-                detected_lang: None,
-                asr_ms: None,
-                llm_ttft_ms: None,
-                first_tts_ms: None,
-                total_ttfa_ms: None,
-                used_fallback: None,
-            },
-        ),
+        UiTurnEvent::NpcExpression(tag) => {
+            if let Some(av) = &state.avatar {
+                av.submit_cue(izumi_avatar_core::director::DirectorCue::ExplicitScript {
+                    text: format!("[{}]", tag.as_code()),
+                    utterance_duration_secs: 0.6,
+                });
+            }
+            emit_clause_event(
+                app,
+                VnClauseEvent {
+                    kind: "expression",
+                    call_state: None,
+                    text: None,
+                    expression: Some(tag.as_code()),
+                    detected_lang: None,
+                    asr_ms: None,
+                    llm_ttft_ms: None,
+                    first_tts_ms: None,
+                    total_ttfa_ms: None,
+                    used_fallback: None,
+                },
+            );
+        }
+        UiTurnEvent::NpcClauseText(clause) => {
+            if let Some(av) = &state.avatar {
+                av.submit_cue(izumi_avatar_core::director::DirectorCue::ExplicitScript {
+                    // CLONE_REASON: Gửi bản sao câu nói tới PerformanceDirector song song với sự kiện UI.
+                    text: clause.clone(),
+                    utterance_duration_secs: 1.5,
+                });
+            }
+            emit_clause_event(
+                app,
+                VnClauseEvent {
+                    kind: "npc_clause",
+                    call_state: None,
+                    text: Some(clause),
+                    expression: None,
+                    detected_lang: None,
+                    asr_ms: None,
+                    llm_ttft_ms: None,
+                    first_tts_ms: None,
+                    total_ttfa_ms: None,
+                    used_fallback: None,
+                },
+            );
+        }
         UiTurnEvent::NpcAudioReady { outcome, .. } => {
             if let TtsOutcome::Audio {
                 wav_bytes,

@@ -1,12 +1,22 @@
 import React, { useEffect, useState } from "react";
+import { setAvatarExpression } from "../api/tauriBridge";
 import {
   EXPRESSION_META,
   type CallState,
   type DialogueTurn,
   type ExpressionCode,
   type LessonRecord,
+  type RigCharacterId,
 } from "../types/izumi";
 import { renderFuriganaNodes } from "../utils/furigana";
+import { LiveAvatarCanvas } from "./LiveAvatarCanvas";
+
+const RIG_CHARACTERS: { id: RigCharacterId; label: string }[] = [
+  { id: "izumi", label: "Izumi" },
+  { id: "hana", label: "Hana" },
+  { id: "fumi", label: "Fumi" },
+  { id: "nagi", label: "Nagi" },
+];
 
 interface VisualNovelStageProps {
   lesson: LessonRecord;
@@ -66,15 +76,48 @@ export const VisualNovelStage: React.FC<VisualNovelStageProps> = ({
 }) => {
   const [spriteMissing, setSpriteMissing] = useState(false);
   const [draftText, setDraftText] = useState("");
+  const [activeCharacter, setActiveCharacter] = useState<string>(
+    lesson.character_id || "izumi"
+  );
   const exprMeta = EXPRESSION_META[expression];
-  const spriteSrc = `/sprites/${lesson.character_id}/${expression}.png`;
+  const spriteSrc = `/sprites/${activeCharacter}/${expression}.png`;
   const isRecording = callState === "recording";
   const isSpeaking = callState === "speaking";
+
+  useEffect(() => {
+    setActiveCharacter(lesson.character_id || "izumi");
+  }, [lesson.character_id]);
 
   // Reset trạng thái thiếu ảnh mỗi khi đổi nhân vật hoặc đổi biểu cảm
   useEffect(() => {
     setSpriteMissing(false);
   }, [spriteSrc]);
+
+  const fallbackSprite = !spriteMissing ? (
+    <img
+      key={spriteSrc}
+      src={spriteSrc}
+      alt={`${activeCharacter} ${expression}`}
+      className={`vn-sprite ${isSpeaking ? "is-speaking" : ""}`}
+      onError={() => setSpriteMissing(true)}
+    />
+  ) : (
+    <div
+      className={`vn-sprite-placeholder ${isSpeaking ? "is-speaking" : ""}`}
+      style={{ borderColor: exprMeta.accent }}
+    >
+      <div className="vn-sprite-emoji" aria-hidden="true">
+        {exprMeta.emojiFallback}
+      </div>
+      <div className="vn-sprite-name">{activeCharacter.toUpperCase()}</div>
+      <div className="vn-sprite-tag" style={{ color: exprMeta.accent }}>
+        {expression} · {exprMeta.labelVi}
+      </div>
+      <p className="vn-sprite-hint">
+        Đặt PNG vào <code>ui/public/sprites/{activeCharacter}/{expression}.png</code>
+      </p>
+    </div>
+  );
 
   return (
     <section className="vn-stage" aria-label="Sân khấu hội thoại Visual Novel">
@@ -88,33 +131,30 @@ export const VisualNovelStage: React.FC<VisualNovelStageProps> = ({
         </div>
 
         <div className="vn-character-zone">
-          {!spriteMissing ? (
-            <img
-              key={spriteSrc}
-              src={spriteSrc}
-              alt={`${lesson.character_id} ${expression}`}
-              className={`vn-sprite ${isSpeaking ? "is-speaking" : ""}`}
-              onError={() => setSpriteMissing(true)}
-            />
-          ) : (
-            <div
-              className={`vn-sprite-placeholder ${isSpeaking ? "is-speaking" : ""}`}
-              style={{ borderColor: exprMeta.accent }}
-            >
-              <div className="vn-sprite-emoji" aria-hidden="true">
-                {exprMeta.emojiFallback}
-              </div>
-              <div className="vn-sprite-name">
-                {lesson.character_id.toUpperCase()}
-              </div>
-              <div className="vn-sprite-tag" style={{ color: exprMeta.accent }}>
-                {expression} · {exprMeta.labelVi}
-              </div>
-              <p className="vn-sprite-hint">
-                Đặt PNG vào <code>ui/public/sprites/{lesson.character_id}/{expression}.png</code>
-              </p>
-            </div>
-          )}
+          <LiveAvatarCanvas
+            characterId={activeCharacter}
+            isSpeaking={isSpeaking}
+            fallback={fallbackSprite}
+          />
+
+          <div
+            className="vn-expression-bar"
+            aria-label="Chọn nhân vật 2.5D (.p2lrt v2.0)"
+            style={{ marginBottom: "6px" }}
+          >
+            {RIG_CHARACTERS.map((ch) => (
+              <button
+                key={ch.id}
+                type="button"
+                className={`vn-expr-chip ${
+                  activeCharacter.toLowerCase() === ch.id ? "active" : ""
+                }`}
+                onClick={() => setActiveCharacter(ch.id)}
+              >
+                {ch.label}
+              </button>
+            ))}
+          </div>
 
           <div className="vn-expression-bar" aria-label="Thử biểu cảm E01 đến E10">
             {ALL_EXPRESSIONS.map((code) => (
@@ -122,7 +162,10 @@ export const VisualNovelStage: React.FC<VisualNovelStageProps> = ({
                 key={code}
                 type="button"
                 className={`vn-expr-chip ${code === expression ? "active" : ""}`}
-                onClick={() => onSelectExpression(code)}
+                onClick={() => {
+                  onSelectExpression(code);
+                  void setAvatarExpression(code);
+                }}
                 title={`${code} — ${EXPRESSION_META[code].labelVi}`}
               >
                 {code}
