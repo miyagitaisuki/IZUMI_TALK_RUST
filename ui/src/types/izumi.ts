@@ -129,6 +129,36 @@ export interface StopPttResult {
   reached_end: boolean;
 }
 
+export interface ActiveClipState {
+  layer: number;
+  clip_name: string;
+  priority: number;
+}
+
+export interface TalkFramePacket {
+  timestamp_ms: number;
+  mouth_open_y: number;
+  mouth_form: number;
+  expression: string;
+  viseme: string;
+  hand_pose: string;
+  look_target: string;
+  active_clips: ActiveClipState[];
+  barge_in_active: boolean;
+}
+
+export interface AvatarModelInfo {
+  character_id: string;
+  model_path: string;
+  file_bytes: number;
+  canvas_width: number;
+  canvas_height: number;
+  active_models: number;
+  webgl_state: string;
+}
+
+export type RigCharacterId = "izumi" | "hana" | "fumi" | "nagi";
+
 export const EXPRESSION_META: Record<
   ExpressionCode,
   { labelVi: string; accent: string; emojiFallback: string }

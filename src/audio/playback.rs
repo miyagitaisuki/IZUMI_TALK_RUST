@@ -12,7 +12,8 @@ use std::sync::mpsc::{self, SyncSender};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use rodio::{Decoder, OutputStream, Sink};
+use izumi_talk_bridge::audio_tap::{AudioTapProducer, LockFreeAudioTelemetry};
+use rodio::{Decoder, OutputStream, Sink, Source};
 use tracing::{info, warn};
 
 use crate::error::{AppError, AppResult};
@@ -21,6 +22,98 @@ enum PlaybackCmd {
     PlayWav { generation: u64, wav_bytes: Vec<u8> },
     StopNow,
     Shutdown,
+}
+
+/// Bộ bọc `rodio::Source` không `unsafe`, đẩy mẫu PCM đã chuẩn hóa sang `AudioTapProducer`
+/// và áp dụng suy giảm Barge-In tức thì trên luồng phát âm thanh.
+pub struct TappedSource<S> {
+    inner: S,
+    tap: Option<AudioTapProducer>,
+    return_tx: Option<SyncSender<AudioTapProducer>>,
+    eof_sent: bool,
+}
+
+impl<S> TappedSource<S> {
+    /// Tạo `TappedSource` mới bọc quanh nguồn phát `rodio::Source<Item = i16>`.
+    #[must_use]
+    pub const fn new(
+        inner: S,
+        tap: AudioTapProducer,
+        return_tx: Option<SyncSender<AudioTapProducer>>,
+    ) -> Self {
+        Self {
+            inner,
+            tap: Some(tap),
+            return_tx,
+            eof_sent: false,
+        }
+    }
+}
+
+impl<S> Drop for TappedSource<S> {
+    fn drop(&mut self) {
+        if let Some(mut tap) = self.tap.take() {
+            if !self.eof_sent {
+                tap.on_eof();
+                self.eof_sent = true;
+            }
+            if let Some(tx) = &self.return_tx {
+                let _ = tx.try_send(tap);
+            }
+        }
+    }
+}
+
+impl<S> Iterator for TappedSource<S>
+where
+    S: Source<Item = i16>,
+{
+    type Item = i16;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self.inner.next() {
+            Some(sample) => {
+                let norm = f32::from(sample) / 32_768.0;
+                let faded = match &mut self.tap {
+                    Some(tap) => tap.process_sample(norm),
+                    None => norm,
+                };
+                let scaled = (faded * 32_767.0).round().clamp(-32_768.0, 32_767.0);
+                #[allow(clippy::cast_possible_truncation)]
+                Some(scaled as i16)
+            }
+            None => {
+                if !self.eof_sent {
+                    if let Some(tap) = &mut self.tap {
+                        tap.on_eof();
+                    }
+                    self.eof_sent = true;
+                }
+                None
+            }
+        }
+    }
+}
+
+impl<S> Source for TappedSource<S>
+where
+    S: Source<Item = i16>,
+{
+    fn current_frame_len(&self) -> Option<usize> {
+        self.inner.current_frame_len()
+    }
+
+    fn channels(&self) -> u16 {
+        self.inner.channels()
+    }
+
+    fn sample_rate(&self) -> u32 {
+        self.inner.sample_rate()
+    }
+
+    fn total_duration(&self) -> Option<Duration> {
+        self.inner.total_duration()
+    }
 }
 
 /// Kiểm tra một chunk WAV có còn hợp lệ so với thế hệ phát hiện tại hay đã bị barge-in hủy bỏ.
@@ -42,12 +135,28 @@ pub struct AudioPlaybackHandle {
     cmd_tx: SyncSender<PlaybackCmd>,
     generation: Arc<AtomicU64>,
     playing: Arc<AtomicBool>,
+    telemetry: Option<LockFreeAudioTelemetry>,
     worker: JoinHandle<()>,
 }
 
 impl AudioPlaybackHandle {
-    /// Mở thiết bị loa mặc định trên luồng OS riêng.
+    /// Mở thiết bị loa mặc định trên luồng OS riêng (không gắn tap lip-sync).
     pub fn start_default() -> AppResult<Self> {
+        Self::start_default_inner(None, None)
+    }
+
+    /// Mở thiết bị loa mặc định kèm `AudioTapProducer` và `LockFreeAudioTelemetry` để nuôi lip-sync 30 Hz.
+    pub fn start_default_with_tap(
+        tap_producer: AudioTapProducer,
+        telemetry: LockFreeAudioTelemetry,
+    ) -> AppResult<Self> {
+        Self::start_default_inner(Some(tap_producer), Some(telemetry))
+    }
+
+    fn start_default_inner(
+        tap_producer: Option<AudioTapProducer>,
+        telemetry: Option<LockFreeAudioTelemetry>,
+    ) -> AppResult<Self> {
         let (cmd_tx, cmd_rx) = mpsc::sync_channel::<PlaybackCmd>(16);
         let (init_tx, init_rx) = mpsc::sync_channel::<AppResult<()>>(1);
         let generation = Arc::new(AtomicU64::new(0));
@@ -60,7 +169,9 @@ impl AudioPlaybackHandle {
 
         let worker = thread::Builder::new()
             .name("izumi-audio-out".to_owned())
-            .spawn(move || run_playback_worker(cmd_rx, init_tx, worker_gen, worker_playing))
+            .spawn(move || {
+                run_playback_worker(cmd_rx, init_tx, worker_gen, worker_playing, tap_producer)
+            })
             .map_err(|source| AppError::Io {
                 context: Cow::Borrowed("spawn audio output thread"),
                 source,
@@ -72,6 +183,7 @@ impl AudioPlaybackHandle {
                 cmd_tx,
                 generation,
                 playing,
+                telemetry,
                 worker,
             }),
             Ok(Err(err)) => {
@@ -99,6 +211,9 @@ impl AudioPlaybackHandle {
             ));
         }
         let generation = self.generation.load(Ordering::Acquire);
+        if let Some(tel) = &self.telemetry {
+            tel.begin_utterance();
+        }
         self.cmd_tx
             .try_send(PlaybackCmd::PlayWav {
                 generation,
@@ -137,6 +252,7 @@ fn run_playback_worker(
     init_tx: SyncSender<AppResult<()>>,
     generation: Arc<AtomicU64>,
     playing: Arc<AtomicBool>,
+    mut tap_producer: Option<AudioTapProducer>,
 ) {
     let (_stream, stream_handle) = match OutputStream::try_default() {
         Ok(pair) => pair,
@@ -164,8 +280,14 @@ fn run_playback_worker(
 
     info!("Audio playback worker (rodio 0.20) đã sẵn sàng");
     let _ = init_tx.send(Ok(()));
+    let (tap_return_tx, tap_return_rx) = mpsc::sync_channel::<AudioTapProducer>(1);
 
     loop {
+        if tap_producer.is_none()
+            && let Ok(returned) = tap_return_rx.try_recv()
+        {
+            tap_producer = Some(returned);
+        }
         playing.store(!sink.empty(), Ordering::Release);
         match cmd_rx.recv_timeout(Duration::from_millis(20)) {
             Ok(PlaybackCmd::PlayWav {
@@ -176,9 +298,21 @@ fn run_playback_worker(
                 if !is_generation_current(chunk_gen, current_gen) {
                     continue;
                 }
+                if tap_producer.is_none()
+                    && let Ok(returned) = tap_return_rx.try_recv()
+                {
+                    tap_producer = Some(returned);
+                }
                 match Decoder::new(Cursor::new(wav_bytes)) {
                     Ok(source) => {
-                        sink.append(source);
+                        if let Some(tap) = tap_producer.take() {
+                            // CLONE_REASON: SyncSender nhẹ dùng để hoàn trả AudioTapProducer khi source phát xong.
+                            let tapped =
+                                TappedSource::new(source, tap, Some(tap_return_tx.clone()));
+                            sink.append(tapped);
+                        } else {
+                            sink.append(source);
+                        }
                         sink.play();
                         playing.store(true, Ordering::Release);
                     }
@@ -189,6 +323,14 @@ fn run_playback_worker(
             }
             Ok(PlaybackCmd::StopNow) => {
                 sink.clear();
+                if tap_producer.is_none()
+                    && let Ok(returned) = tap_return_rx.try_recv()
+                {
+                    tap_producer = Some(returned);
+                }
+                if let Some(tap) = &mut tap_producer {
+                    tap.on_eof();
+                }
                 playing.store(false, Ordering::Release);
             }
             Ok(PlaybackCmd::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => {
@@ -204,6 +346,8 @@ fn run_playback_worker(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use izumi_talk_bridge::audio_tap::create_audio_tap_pair;
+    use rodio::buffer::SamplesBuffer;
 
     #[test]
     fn generation_check_drops_stale_chunks_after_barge_in() {
@@ -211,5 +355,26 @@ mod tests {
         assert!(is_generation_current(5, 5));
         assert!(!is_generation_current(4, 5));
         assert!(!is_generation_current(0, u64::MAX));
+    }
+
+    #[test]
+    fn tapped_source_forwards_pcm_and_returns_producer_on_drop() {
+        let (tx, mut rx, telemetry) = create_audio_tap_pair(24_000, 4096);
+        telemetry.begin_utterance();
+        let samples = vec![16_384_i16; 480];
+        let buf = SamplesBuffer::new(1, 24_000, samples);
+        let (ret_tx, ret_rx) = mpsc::sync_channel(1);
+
+        {
+            let mut tapped = TappedSource::new(buf, tx, Some(ret_tx));
+            let count = (&mut tapped).take(480).count();
+            assert_eq!(count, 480);
+            assert!(telemetry.load_rms() > 0.1);
+        }
+
+        let drained = rx.drain_latest_window(480);
+        assert_eq!(drained.len(), 480);
+        assert!(telemetry.load_rms().abs() < f32::EPSILON);
+        assert!(ret_rx.try_recv().is_ok());
     }
 }

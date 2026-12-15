@@ -2,6 +2,8 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use izumi_avatar_core::director::DirectorCue;
+use izumi_talk_bridge::ipc_loop::TalkFramePacket;
 use izumi_talk_core::bridge::hermes_ingress::import_hermes_lesson;
 use izumi_talk_core::config::{AppConfig, ConnectionProfileKind, EndpointConfig};
 use izumi_talk_core::conversation::state_machine::{CallEvent, CallState, transition};
@@ -10,9 +12,11 @@ use izumi_talk_core::db::backup::{create_online_backup, prune_old_backups};
 use izumi_talk_core::db::lessons_repo::{LessonRecord, list_lessons};
 use izumi_talk_core::gpu::lifecycle::{PreflightReport, run_preflight_check};
 use serde::{Deserialize, Serialize};
+use tauri::ipc::{Channel, Response};
 use tauri::{AppHandle, State};
 use tracing::{info, warn};
 
+use crate::avatar_runtime::{AvatarModelInfo, DEFAULT_AVATAR_RENDER_PX};
 use crate::session_setup::{finish_session_and_summarize, init_session_for_lesson};
 use crate::state::AppState;
 use crate::voice_pipeline::{
@@ -244,6 +248,81 @@ pub async fn create_backup_cmd(state: State<'_, AppState>) -> Result<String, Str
     }
 
     Ok(target.display().to_string())
+}
+
+/// Khởi động luồng 30 Hz `Channel<TalkFramePacket>` và nạp model `.p2lrt` v2.0 (nếu truyền `character_id`).
+#[tauri::command]
+pub fn start_avatar_stream(
+    state: State<'_, AppState>,
+    channel: Channel<TalkFramePacket>,
+    character_id: Option<String>,
+) -> Result<Option<AvatarModelInfo>, String> {
+    let avatar = state
+        .avatar
+        .as_ref()
+        .ok_or_else(|| "AvatarRuntime chưa được khởi tạo".to_owned())?;
+    avatar.attach_channel(channel, character_id.as_deref())
+}
+
+/// Hoán đổi nhân vật `.p2lrt` v2.0 theo luật unload-before-load (`RT-08`, tối đa 1 model).
+#[tauri::command]
+pub async fn switch_avatar_character(
+    state: State<'_, AppState>,
+    character_id: String,
+) -> Result<AvatarModelInfo, String> {
+    let avatar = state
+        .avatar
+        .as_ref()
+        .ok_or_else(|| "AvatarRuntime chưa được khởi tạo".to_owned())?;
+    avatar.switch_character(&character_id)
+}
+
+/// Đặt biểu cảm `E01..E10` cho avatar `.p2lrt` v2.0 qua `PerformanceDirector`.
+#[tauri::command]
+pub fn set_avatar_expression(state: State<'_, AppState>, code: String) -> Result<(), String> {
+    let avatar = state
+        .avatar
+        .as_ref()
+        .ok_or_else(|| "AvatarRuntime chưa được khởi tạo".to_owned())?;
+    let trimmed = code.trim();
+    if trimmed.is_empty() {
+        return Err("Mã biểu cảm không được rỗng".to_owned());
+    }
+    avatar.submit_cue(DirectorCue::ExplicitScript {
+        text: format!("[{trimmed}]"),
+        utterance_duration_secs: 0.6,
+    });
+    Ok(())
+}
+
+/// Báo cáo trạng thái `webglcontextlost` / `webglcontextrestored` (`EC-11`) cho bộ điều phối.
+#[tauri::command]
+pub fn notify_webgl_context_state(
+    state: State<'_, AppState>,
+    lost: bool,
+) -> Result<Option<String>, String> {
+    let avatar = state
+        .avatar
+        .as_ref()
+        .ok_or_else(|| "AvatarRuntime chưa được khởi tạo".to_owned())?;
+    avatar.notify_webgl_context_state(lost)
+}
+
+/// Render khung hình `RGBA8` (`<= 1024px`) trực tiếp dưới dạng binary cho WebGL2 `<canvas>`.
+#[tauri::command]
+pub async fn get_avatar_frame(
+    state: State<'_, AppState>,
+    width: Option<u32>,
+    height: Option<u32>,
+) -> Result<Response, String> {
+    let avatar = state
+        .avatar
+        .as_ref()
+        .ok_or_else(|| "AvatarRuntime chưa được khởi tạo".to_owned())?;
+    let w = width.unwrap_or(DEFAULT_AVATAR_RENDER_PX);
+    let h = height.unwrap_or(DEFAULT_AVATAR_RENDER_PX);
+    let rgba = avatar.render_frame_rgba(w, h)?;
+    Ok(Response::new(rgba))
 }
 
 /// Khởi tạo cấu hình mặc định (hàm phụ trợ kiểm thử).

@@ -1,5 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
+  AvatarModelInfo,
   CallState,
   ConnectionProfileDto,
   ConnectionProfileKind,
@@ -7,6 +8,7 @@ import type {
   PreflightReport,
   SessionSummaryReport,
   StopPttResult,
+  TalkFramePacket,
 } from "../types/izumi";
 
 const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
@@ -295,4 +297,55 @@ export async function createBackup(): Promise<string> {
     return "backups/izumi_talk_preview.db";
   }
   return invoke<string>("create_backup_cmd");
+}
+
+export async function startAvatarStream(
+  onPacket: (packet: TalkFramePacket) => void,
+  characterId?: string
+): Promise<AvatarModelInfo | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  const channel = new Channel<TalkFramePacket>();
+  channel.onmessage = onPacket;
+  return invoke<AvatarModelInfo | null>("start_avatar_stream", {
+    channel,
+    characterId: characterId ?? null,
+  });
+}
+
+export async function switchAvatarCharacter(
+  characterId: string
+): Promise<AvatarModelInfo | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<AvatarModelInfo>("switch_avatar_character", { characterId });
+}
+
+export async function setAvatarExpression(code: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke<void>("set_avatar_expression", { code });
+}
+
+export async function notifyWebglContextState(
+  lost: boolean
+): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<string | null>("notify_webgl_context_state", { lost });
+}
+
+export async function getAvatarFrameRgba(
+  width = 512,
+  height = 512
+): Promise<Uint8Array | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  const buf = await invoke<ArrayBuffer>("get_avatar_frame", { width, height });
+  return new Uint8Array(buf);
 }
